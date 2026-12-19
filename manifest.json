@@ -1,0 +1,16 @@
+{
+  "name": "TaalTrainer",
+  "short_name": "TaalTrainer",
+  "lang": "nl",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f4f7fc",
+  "theme_color": "#215bd5",
+  "icons": [
+    {
+      "src": "./logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

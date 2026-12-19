@@ -1,0 +1,298 @@
+// Run from the project folder with: node --test tests.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import { evaluate, sides, withoutHint, readState, record, statistics, makeRound, summarize } from './trainer.js';
+import { validateDeck, parseDeck, validateProgress, saveDeck, PROGRESS, CUSTOM } from './data.js';
+
+const file = path => readFileSync(new URL(path, import.meta.url), 'utf8');
+const index = JSON.parse(file('decks.json'));
+const lists = index.map(entry => validateDeck(JSON.parse(file(entry.file))));
+const de = lists.find(d => d.id === 'hotel-de');
+const fr = lists.find(d => d.id === 'hotel-fr');
+const defaultState = () => ({ box: 1, nextDue: 0 });
+const today = new Date(2026, 6, 12, 14);
+const now = today.getTime();
+
+test('bundled decks match the index and have nonempty, stable IDs', () => {
+  assert.ok(de && fr);
+  assert.equal(new Set(index.map(d => d.id)).size, index.length);
+  for (const [i, deck] of lists.entries()) {
+    assert.equal(deck.id, index[i].id);
+    assert.equal(deck.title, index[i].title);
+    assert.ok(deck.items.every(w => w.prompt && w.answer && w.category && w.id));
+    assert.equal(new Set(deck.items.map(w => w.id)).size, deck.items.length);
+  }
+  const cards = deck => deck.items.map(w => [w.id, w.category, w.prompt]);
+  assert.deepEqual(cards(de), cards(fr));
+  assert.equal(new Set(de.items.map(w => w.prompt)).size, de.items.length);
+});
+
+test('grammar notes stay visible but are optional in answers and excluded from speech', () => {
+  for (const [id, phrase] of [
+    ['bed-linen', 'les draps'], ['toilet', 'les toilettes'], ['lift', "l'ascenseur"],
+    ['luggage', 'les bagages'], ['playground', "l'aire de jeux"], ['staanplaats', "l'emplacement"]
+  ]) {
+    const { answer } = fr.items.find(w => w.id === id);
+    assert.match(answer, /\([mf](?: pl)?\)$/);
+    assert.equal(withoutHint(answer, 'fr'), phrase);
+    assert.equal(evaluate(phrase, answer, 'fr'), 'correct');
+  }
+  assert.equal(withoutHint('de haring (tentpen)', 'nl'), 'de haring');
+  assert.equal(evaluate('de haring (tent)', 'de haring (tentpen)', 'nl'), 'correct');
+  assert.equal(withoutHint('le mot (important)', 'fr'), 'le mot (important)');
+});
+
+test('equivalent translations share one card and still accept the original wording', () => {
+  const variants = [
+    ['rekening', 'answer', 'la facture', 'la note'],
+    ['luchtbed', 'answer', 'le matelas pneumatique', 'le matelas gonflable'],
+    ['zin-uitchecken', 'answer', 'À quelle heure devons-nous libérer la chambre ?', 'À quelle heure faut-il libérer la chambre ?'],
+    ['luchtbed', 'prompt', 'het luchtbed', 'de luchtmatras'],
+    ['staanplaats', 'prompt', 'de staanplaats', 'de standplaats'],
+    ['zin-kamer-vrij', 'prompt', 'Heeft u nog een kamer vrij?', 'Hebt u nog een kamer vrij?']
+  ];
+  for (const [id, side, ...forms] of variants) {
+    for (const form of forms) {
+      const matches = fr.items.filter(w => evaluate(form, w[side], side === 'answer' ? 'fr' : 'nl') === 'correct');
+      assert.deepEqual(matches.map(w => w.id), [id]);
+    }
+  }
+});
+
+test('each alternative on each actual card works in both directions', () => {
+  for (const deck of lists) for (const word of deck.items) for (const reverse of [false, true]) {
+    const { question, answer } = sides(deck, word, reverse);
+    assert.equal(answer.text, reverse ? word.prompt : word.answer);
+    assert.equal(question.text, reverse ? word.answer : word.prompt);
+    assert.equal(answer.voice, reverse ? 'nl-NL' : deck.speechLang);
+    assert.equal(question.voice, reverse ? deck.speechLang : 'nl-NL');
+    for (const part of answer.text.split('/')) {
+      const typed = part.toUpperCase().replace(/\p{P}/gu, '').replace(/\s+/g, '   ').trim();
+      assert.equal(evaluate(typed, answer.text, answer.lang), 'correct', part);
+    }
+  }
+});
+
+test('French question marks with a leading space and optional accents', () => {
+  const questions = fr.items.filter(word => word.answer.endsWith(' ?'));
+  assert.ok(questions.length >= 5);
+  for (const word of questions) {
+    const typed = word.answer.slice(0, -2).normalize('NFD').replace(/\p{M}/gu, '');
+    assert.equal(evaluate(typed, word.answer, 'fr'), 'correct');
+  }
+  assert.equal(evaluate('Avez vous encore une chambre libre?', 'Avez-vous encore une chambre libre ?', 'fr'), 'correct');
+  assert.equal(evaluate('LA CLE', 'la clé / la carte magnétique', 'fr'), 'correct');
+  assert.equal(evaluate('l’arrivee', "l'arrivée", 'fr'), 'correct');
+});
+
+test('spelling, incorrect articles, unrelated answers and Dutch hints', () => {
+  assert.equal(evaluate('das Fruehstueck.', 'das Frühstück', 'de'), 'correct');
+  assert.equal(evaluate('aerger, oel, tueren, strasse', 'Ärger, Öl, Türen, Straße', 'de'), 'correct');
+  assert.equal(evaluate('die Schluesselkarte', 'der Schlüssel / die Schlüsselkarte', 'de'), 'correct');
+  assert.equal(evaluate('de sleutelkaart', 'de sleutel / sleutelkaart', 'nl'), 'correct');
+  assert.equal(evaluate('de haring', 'de haring (tent)', 'nl'), 'correct');
+  for (const error of ['das Zimer', 'das Zimmmer', 'das Zimemr', 'das Zimmar']) {
+    assert.equal(evaluate(error, 'das Zimmer', 'de'), 'typo', error);
+  }
+  for (const error of ['das Haus', 'der Zimmer', 'Zimmer', '', '  !? ', '...']) {
+    assert.equal(evaluate(error, 'das Zimmer', 'de'), 'wrong', error);
+  }
+  assert.equal(evaluate('le chambre', 'la chambre', 'fr'), 'wrong');
+});
+
+for (const length of [10, 20, 30]) {
+  test(`${length} distinct cards, result totals and retry selection`, () => {
+    const original = JSON.stringify(de.items);
+    const round = makeRound(de.items, length, defaultState);
+    assert.equal(round.words.length, length);
+    assert.equal(new Set(round.words.map(w => w.id)).size, length);
+    assert.equal(JSON.stringify(de.items), original);
+    round.results = round.words.map((word, i) => ({ word, grade: ['typo', 'wrong'][i] || 'correct' }));
+    assert.deepEqual(summarize(round.results), { correct: length - 2, typo: 1, wrong: 1 });
+    const retry = round.results.filter(r => r.grade !== 'correct').map(r => r.word);
+    assert.deepEqual(makeRound(retry, length, defaultState, now, () => 0).words, round.words.slice(0, 2));
+  });
+}
+
+test('small categories are capped and due words take priority over future reviews', () => {
+  const category = fr.items.filter(w => w.category === 'Handige zinnen');
+  const short = makeRound(category, 30, defaultState);
+  assert.equal(short.words.length, category.length);
+  const items = [{ box: 1, nextDue: now + 800 }, { box: 4, nextDue: now }, { box: 2, nextDue: now - 1 }];
+  assert.deepEqual(makeRound(items, 3, w => w, now).words, [items[2], items[1], items[0]]);
+});
+
+test('legacy exports, direction isolation, Leitner intervals and typo policy', () => {
+  assert.equal(PROGRESS, 'taaltrainer_progress_v2');
+  assert.equal(CUSTOM, 'taaltrainer_custom_decks_v1');
+  const data = validateProgress({ 'hotel-de:kamer': { box: 3, nextDue: 100 } });
+  const forward = () => readState(data, 'hotel-de', 'kamer', false);
+  const reverse = () => readState(data, 'hotel-de', 'kamer', true);
+  assert.deepEqual(reverse(), defaultState());
+  for (const [box, hours] of [[2, 4], [3, 24], [4, 72], [5, 168], [5, 168]]) {
+    record(data, 'hotel-de', 'kamer', true, 'correct', now);
+    assert.equal(reverse().box, box);
+    assert.equal(reverse().nextDue, now + hours * 3600000);
+  }
+  assert.equal(forward().box, 3);
+  assert.equal(forward().nextDue, 100);
+  record(data, 'hotel-de', 'kamer', false, 'typo', now);
+  assert.equal(forward().box, 3);
+  assert.equal(forward().nextDue, now);
+  record(data, 'hotel-de', 'kamer', false, 'wrong', now);
+  assert.equal(forward().box, 1);
+  assert.equal(reverse().box, 5);
+  assert.deepEqual(readState(data, 'hotel-fr', 'kamer', true), defaultState());
+  assert.deepEqual(validateProgress(JSON.parse(JSON.stringify(data))), data);
+});
+
+test('the chart uses local days and excludes earlier events, totals include history', () => {
+  const data = {};
+  const ago = n => new Date(2026, 6, 12 - n, 0, 1).getTime();
+  const add = (word, grade, days) => record(data, de.id, word, false, grade, ago(days));
+  add('tent', 'wrong', 8);
+  add('tent', 'typo', 6);
+  add('tent', 'correct', 3);
+  add('kamer', 'wrong', 0);
+  add('kamer', 'correct', 0);
+  record(data, de.id, 'kamer', true, 'wrong', now);
+  record(data, fr.id, 'kamer', false, 'wrong', now);
+  const stats = statistics(de.items, w => readState(data, de.id, w.id, false), today);
+  assert.equal(stats.week.length, 7);
+  assert.deepEqual(stats.week.map(d => d.correct + d.wrong + d.typo), [1, 0, 0, 1, 0, 0, 2]);
+  assert.equal(stats.tries, 5);
+  assert.equal(stats.correct, 2);
+  assert.deepEqual(stats.difficult.map(d => [d.word.id, d.errors]), [['tent', 2], ['kamer', 1]]);
+});
+
+test('CSV supports semicolons, quoted commas, escaped quotes, headers and plain pairs', () => {
+  const a = parseDeck('\uFEFFcategorie;woord;vertaling\r\nReis;de trein;der Zug', 'reis.csv');
+  assert.equal(a.items[0].category, 'Reis');
+  assert.equal(a.items[0].answer, 'der Zug');
+  const b = parseDeck('prompt,answer\n"nee, bedankt","non, ""merci"""', 'woorden.csv', 'fr');
+  assert.equal(b.items[0].prompt, 'nee, bedankt');
+  assert.equal(b.items[0].answer, 'non, "merci"');
+  assert.equal(b.toLang, 'fr');
+  assert.equal(parseDeck('de kamer,das Zimmer', 'a.csv').items[0].category, 'Algemeen');
+});
+
+test('edits retain list and item IDs, imports with duplicate IDs never replace another list', () => {
+  const copy = saveDeck([], de, null, index.map(d => d.id))[0];
+  assert.notEqual(copy.id, de.id);
+  const updated = structuredClone(copy);
+  updated.items[0].answer = 'die Buchung';
+  updated.items.push({ id: 'new', prompt: 'de brug', answer: 'die Brücke' });
+  const edited = saveDeck([copy], updated, copy.id, []);
+  assert.equal(edited[0].id, copy.id);
+  assert.equal(edited[0].items[0].id, copy.items[0].id);
+  assert.equal(edited[0].items[0].answer, 'die Buchung');
+  const imported = parseDeck(JSON.stringify(edited[0]), 'copy.json');
+  const appended = saveDeck(edited, imported, null, []);
+  assert.equal(appended.length, 2);
+  assert.notEqual(appended[0].id, appended[1].id);
+  const simple = parseDeck('[{"prompt":"ja","answer":"oui"}]', 'nl-fr.json', 'fr');
+  assert.equal(simple.items[0].answer, 'oui');
+});
+
+test('invalid input is rejected before writing and no imported text is rendered as HTML', () => {
+  for (const value of ['woord,vertaling', 'cat;een;', 'invalid', '"de kamer,das Zimmer']) {
+    assert.throws(() => parseDeck(value, 'bad.csv'));
+  }
+  for (const value of [null, [], [null], [de.items[0], de.items[0]], [{ prompt: {}, answer: 'a' }]]) {
+    assert.throws(() => validateDeck(value));
+  }
+  for (const value of [null, [], { 'bad': {} }, { 'a:b': { box: 6, nextDue: 1 } },
+    { 'a:b': { box: 3, nextDue: 1, reverse: {} } }, { 'a:b': { box: 2, nextDue: 1, history: { x: {} } } }]) {
+    assert.throws(() => validateProgress(value));
+  }
+  assert.doesNotMatch(file('app.js'), /innerHTML|insertAdjacentHTML|document\.write/);
+});
+
+// The worker uses a subpath on static hosting. Emulate its lifecycle using only project files.
+function worker() {
+  const scope = 'https://test.invalid/taaltrainer/';
+  const handlers = {}, cachesByName = new Map(), missing = new Set();
+  const status = { online: true, activated: false, claimed: false };
+  const full = value => new URL(value.url || value, scope).href;
+  const fetch = async input => {
+    const url = full(input);
+    assert.ok(url.startsWith(scope));
+    const name = url.slice(scope.length) || 'index.html';
+    if (!status.online) throw new Error('Offline');
+    return missing.has(name) ? new Response('Missing', { status: 404 }) : new Response(file(name));
+  };
+  const caches = {
+    keys: async () => [...cachesByName.keys()],
+    delete: async key => cachesByName.delete(key),
+    async open(key) {
+      if (!cachesByName.has(key)) cachesByName.set(key, new Map());
+      const store = cachesByName.get(key);
+      return {
+        async match(input, options) {
+          const key = options?.ignoreSearch ? full(input).split('?')[0] : full(input);
+          return store.get(key)?.clone();
+        },
+        async put(input, value) { store.set(full(input), value); },
+        async addAll(inputs) {
+          for (const input of inputs) {
+            const response = await fetch(input);
+            assert.ok(response.ok);
+            await this.put(input, response);
+          }
+        }
+      };
+    }
+  };
+  const self = {
+    registration: { scope },
+    addEventListener(name, fn) { handlers[name] = fn; },
+    skipWaiting: async () => { status.activated = true; },
+    clients: { claim: async () => { status.claimed = true; } }
+  };
+  runInNewContext(file('sw.js'), { self, caches, fetch, Request, URL });
+  function fire(name, params = {}) {
+    let result;
+    const wait = promise => { result = promise; };
+    handlers[name]({ ...params, waitUntil: wait, respondWith: wait });
+    return result;
+  }
+  const get = path => fire('fetch', { request: new Request(full(path)) });
+  return { scope, caches, get, fire, status, missing };
+}
+
+test('fresh install caches both complete decks and the app at a subpath before going offline', async () => {
+  const { scope, caches, fire, get, status } = worker();
+  const other = 'taaltrainer:https://test.invalid/other-project/:v1';
+  const previous = 'taaltrainer:' + scope + ':v0';
+  await caches.open(previous);
+  await caches.open(other);
+  await fire('install');
+  assert.equal(status.activated, true);
+  await fire('activate');
+  assert.equal(status.claimed, true);
+  assert.ok((await caches.keys()).includes(other));
+  assert.ok(!(await caches.keys()).includes(previous));
+  status.online = false;
+  let ready;
+  await fire('message', { data: 'offline-status', ports: [{ postMessage: value => { ready = value; } }] });
+  assert.equal(ready, 'ready');
+  assert.equal(await (await get('./?launch=1')).text(), file('index.html'));
+  const manifest = JSON.parse(file('manifest.json'));
+  for (const path of ['index.html', 'app.js', 'data.js', 'trainer.js', 'manifest.json', 'icons.svg',
+    'landscape.svg', manifest.icons[0].src, 'decks.json', ...index.map(d => d.file)]) {
+    assert.equal(await (await get(path)).text(), file(path), path);
+  }
+  assert.equal(get('https://test.invalid/outside.json'), undefined);
+});
+
+test('missing deck prevents a partial update from taking control', async () => {
+  const { scope, caches, fire, status, missing } = worker();
+  const previous = 'taaltrainer:' + scope + ':v0';
+  await caches.open(previous);
+  missing.add('decks/hotel-fr.json');
+  await assert.rejects(fire('install'), /Could not load a deck/);
+  assert.equal(status.activated, false);
+  assert.ok((await caches.keys()).includes(previous));
+});

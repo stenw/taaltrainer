@@ -1,0 +1,687 @@
+import { LANGUAGES, languageName, sides, withoutHint, evaluate, readState, record, makeRound, summarize, statistics } from './trainer.js';
+import { PROGRESS, CUSTOM, newId, validateProgress, validateDeck, parseDeck, saveDeck } from './data.js';
+
+const el = id => document.getElementById(id);
+const all = selector => Array.from(document.querySelectorAll(selector));
+const show = (id, visible) => { el(id).hidden = !visible; };
+const text = (id, value) => { el(id).textContent = value; };
+const wordsLabel = n => `${n} ${n === 1 ? 'woord' : 'woorden'}`;
+const FEEDBACK = { correct: 'Goed!', typo: 'Bijna! Let op de spelling.', wrong: 'Nog even oefenen' };
+const PREFERENCES = 'taaltrainer_settings_v1';
+let bundled = [], custom = [], deck, progress = {}, page, round, current, draft;
+let category = '', reverse = false, mode = 'type', limit = 10;
+const locked = new Set();
+const displayText = value => value.replace(/ +([?!:;])/g, '\u00a0$1');
+
+function element(tag, className = '', value = '') {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.textContent = value;
+  return node;
+}
+
+function icon(name) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  const use = document.createElementNS(ns, 'use');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  use.setAttribute('href', './icons.svg#' + name);
+  svg.append(use);
+  return svg;
+}
+
+function message(value = '', success = false) {
+  text('notice', value);
+  el('notice').classList.toggle('ok', success);
+  show('notice', value);
+  if (value) el('notice').scrollIntoView({ block: 'nearest' });
+}
+
+function ask(title, body, confirmLabel) {
+  const dialog = el('dialog');
+  text('dialog-title', title);
+  text('dialog-message', body);
+  text('confirm-btn', confirmLabel);
+  dialog.returnValue = 'cancel';
+  return new Promise(resolve => {
+    dialog.onclose = () => resolve(dialog.returnValue === 'ok');
+    dialog.showModal();
+  });
+}
+
+function readStorage(key, fallback, check) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw === null ? fallback : check(JSON.parse(raw));
+  } catch {
+    // Do not replace an unreadable saved list or progress file on the next change.
+    locked.add(key);
+    return fallback;
+  }
+}
+
+function persist(key, value) {
+  if (locked.has(key)) {
+    message('De opgeslagen gegevens konden niet worden gelezen. Ze zijn niet overschreven.');
+    return false;
+  }
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    message('Opslaan lukt niet. Controleer of je browser ruimte heeft en lokale opslag toestaat.');
+    return false;
+  }
+}
+
+function preferences() {
+  if (deck) persist(PREFERENCES, { id: deck.id, reverse, mode, limit, category });
+}
+
+function deckTitle(d) {
+  return d.title.replace(/\s*\([a-z-]+ *→ *[a-z-]+\)$/i, '');
+}
+
+function lang(code) {
+  const label = element('span', 'row');
+  if (['nl', 'de', 'fr'].includes(code)) {
+    const flag = element('i', 'flag');
+    flag.dataset.lang = code;
+    label.append(flag);
+  }
+  label.append(languageName(code));
+  return label;
+}
+
+function renderDirections() {
+  const { question, answer } = sides(deck, deck.items[0], reverse);
+  for (const id of ['direction', 'stats-direction']) {
+    const button = el(id);
+    button.replaceChildren(lang(question.lang), icon('swap'), lang(answer.lang));
+    button.setAttribute('aria-label', `${languageName(question.lang)} naar ${languageName(answer.lang)}. Richting omdraaien`);
+  }
+  const short = code => code.toUpperCase();
+  el('mobile-options').querySelector('span').textContent =
+    `${short(question.lang)} → ${short(answer.lang)} · ${mode === 'type' ? 'Typen' : 'Kaartjes'} · ${limit}` +
+    (category ? ' · ' + category : '');
+}
+
+const decks = () => [...bundled, ...custom];
+const filtered = () => deck.items.filter(w => !category || w.category === category);
+const stateFor = w => readState(progress, deck.id, w.id, reverse);
+
+function selectDeck(d, selectedCategory = '', backwards = false) {
+  deck = d;
+  if (!deck) return;
+  const categories = [...new Set(deck.items.map(w => w.category))];
+  // Keep the user's filter when upgrading the original Hotel & Camping lists.
+  if (bundled.includes(deck) && ['hotel-de', 'hotel-fr'].includes(deck.id)) {
+    const renamed = { 'Reserveren & aankomst': 'Boeken en aankomst', 'In het hotel': 'Kamer', 'Op de camping': 'Camping' };
+    selectedCategory = renamed[selectedCategory] ?? selectedCategory;
+  }
+  category = categories.includes(selectedCategory) ? selectedCategory : '';
+  reverse = backwards;
+  const options = decks().map(list => new Option(
+    `${deckTitle(list)} · ${languageName(list.toLang)}${custom.includes(list) ? ' (eigen)' : ''}`, list.id));
+  el('deck-select').replaceChildren(...options);
+  el('deck-select').value = deck.id;
+  text('deck-name', deckTitle(deck));
+  el('deck-info').replaceChildren(lang(deck.toLang), element('span', '', '·'), wordsLabel(deck.items.length));
+  el('category-select').replaceChildren(new Option('Alle categorieën', ''), ...categories.map(c => new Option(c, c)));
+  el('category-select').value = category;
+  startRound();
+}
+
+function startRound(selection) {
+  const pool = selection || filtered();
+  round = makeRound(pool, selection ? pool.length : limit, stateFor);
+  const short = pool.length < limit;
+  show('short-list', short || selection);
+  text('short-list', selection ? `Herhaling van ${wordsLabel(pool.length)}.` :
+    `Deze selectie bevat ${wordsLabel(pool.length)}. Je oefent elk woord één keer.`);
+  all('[data-limit]').forEach(b => b.setAttribute('aria-pressed', Number(b.dataset.limit) === limit));
+  all('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === mode));
+  renderDirections();
+  nextWord(false);
+}
+
+function activeRound() {
+  return current && round.results.length > 0;
+}
+
+async function canRestart() {
+  return !activeRound() || await ask('Nieuwe ronde beginnen?',
+    'Je huidige ronde stopt. De antwoorden die je al hebt gegeven blijven meetellen voor je voortgang.', 'Nieuwe ronde');
+}
+
+function counts() {
+  const states = filtered().map(stateFor);
+  const now = Date.now();
+  text('stat-due', states.filter(s => s.nextDue <= now).length + ' te oefenen');
+  text('stat-mastered', states.filter(s => s.box >= 4).length + ' geleerd');
+  const done = round.results.length;
+  text('round-position', `Woord ${Math.min(round.words.length, done + (current?.graded ? 0 : 1))} van ${round.words.length}`);
+  el('round-score').querySelector('span').textContent = `${summarize(round.results).correct} goed`;
+  el('round-progress').setAttribute('aria-valuemax', round.words.length);
+  el('round-progress').setAttribute('aria-valuenow', done);
+  el('bar').style.width = `${100 * done / round.words.length}%`;
+}
+
+function nextWord(focus = true) {
+  window.speechSynthesis?.cancel();
+  const word = round.words[round.results.length];
+  show('quiz', word);
+  show('summary', !word);
+  if (!word) {
+    current = null;
+    renderSummary();
+    return;
+  }
+  current = { word, ...sides(deck, word, reverse), graded: false, revealed: false };
+  const { question, answer } = current;
+  text('card-category', word.category);
+  text('prompt-word', displayText(question.text));
+  el('prompt-word').lang = question.lang;
+  el('answer').lang = answer.lang;
+  const input = el('answer-input');
+  input.value = '';
+  input.lang = answer.lang;
+  input.placeholder = `Typ het antwoord in het ${languageName(answer.lang)}`;
+  const hints = { de: 'Je mag ae, oe, ue en ss typen voor ä, ö, ü en ß.', fr: 'Je mag Franse accenten weglaten.' };
+  text('type-hint', (!reverse && deck.hint) || hints[answer.lang] || 'Hoofdletters en leestekens tellen niet mee.');
+  show('typing', mode === 'type');
+  show('card-area', mode === 'card');
+  show('response', false);
+  show('hear-question', Boolean(window.speechSynthesis));
+  show('speak-btn', Boolean(window.speechSynthesis));
+  counts();
+  if (focus) el(mode === 'type' ? 'answer-input' : 'show-answer-btn').focus({ preventScroll: true });
+}
+
+function reveal(grade, input = '') {
+  current.revealed = true;
+  show('typing', false);
+  show('card-area', false);
+  show('response', true);
+  el('feedback').dataset.grade = grade || '';
+  text('feedback-title', grade ? FEEDBACK[grade] : 'Het antwoord');
+  text('answer', displayText(current.answer.text));
+  text('submitted', input && grade !== 'correct' ? `Jouw antwoord: ${input}` : '');
+  show('submitted', input && grade !== 'correct');
+  show('card-rate-row', !grade);
+  show('post-check-row', Boolean(grade));
+  el('next-btn').querySelector('span').textContent = round.results.length === round.words.length ? 'Bekijk resultaat' : 'Volgende';
+  el(grade ? 'next-btn' : 'rate-wrong').focus({ preventScroll: true });
+}
+
+function gradeWord(grade, input = '') {
+  if (!current || current.graded) return;
+  current.graded = true;
+  record(progress, deck.id, current.word.id, reverse, grade);
+  persist(PROGRESS, progress);
+  round.results.push({ ...current, grade, input });
+  counts();
+  if (current.revealed) nextWord();
+  else reveal(grade, input);
+}
+
+function speak(side) {
+  if (!window.speechSynthesis || !side) return;
+  const speech = new SpeechSynthesisUtterance(withoutHint(side.text.split('/')[0].trim(), side.lang));
+  speech.lang = side.voice;
+  speech.onerror = event => {
+    if (!['canceled', 'interrupted'].includes(event.error)) message('Uitspraak is niet beschikbaar voor deze taal op dit apparaat.');
+  };
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(speech);
+}
+
+function metrics(id, values) {
+  el(id).replaceChildren(...values.map(([value, name]) => {
+    const cell = element('div');
+    cell.append(element('b', '', value), name);
+    return cell;
+  }));
+}
+
+function entry(target, question, answer, note, input) {
+  const row = element('div', 'entry');
+  const pair = element('div');
+  pair.append(element('strong', '', displayText(question)), displayText(answer));
+  if (input) pair.append(element('div', 'small', `Jouw antwoord: ${input}`));
+  row.append(pair, element('span', '', note));
+  target.append(row);
+}
+
+function renderSummary() {
+  const total = summarize(round.results);
+  text('result-line', total.correct === round.results.length ? 'Alles goed!' :
+    total.correct + ' van de ' + round.results.length + ' goed.');
+  metrics('scores', [[total.correct, 'Goed'], [total.typo, 'Spelfout'], [total.wrong, 'Nog oefenen']]);
+  const review = el('review');
+  review.replaceChildren();
+  const missed = round.results.filter(r => r.grade !== 'correct');
+  show('retry', missed.length);
+  for (const r of missed) entry(review, r.question.text, r.answer.text, r.grade === 'typo' ? 'Spelfout' : 'Nog oefenen', r.input);
+  el('summary').querySelector('h2').focus();
+}
+
+el('type-area').onsubmit = event => {
+  event.preventDefault();
+  const input = el('answer-input').value.trim();
+  if (!current || current.revealed) return;
+  if (!input) { el('answer-input').value = ''; el('answer-input').reportValidity(); return; }
+  gradeWord(evaluate(input, current.answer.text, current.answer.lang), input);
+};
+el('skip').onclick = () => gradeWord('wrong');
+el('next-btn').onclick = () => nextWord();
+el('hear-question').onclick = () => speak(current.question);
+el('speak-btn').onclick = () => speak(current.answer);
+el('show-answer-btn').onclick = () => reveal();
+el('rate-right').onclick = () => gradeWord('correct');
+el('rate-wrong').onclick = () => gradeWord('wrong');
+el('again').onclick = () => startRound();
+el('retry').onclick = () => startRound(round.results.filter(r => r.grade !== 'correct').map(r => r.word));
+el('mobile-options').onclick = event => {
+  const button = event.currentTarget;
+  button.setAttribute('aria-expanded', button.getAttribute('aria-expanded') !== 'true');
+};
+el('deck-select').onchange = async event => {
+  const next = decks().find(d => d.id === event.target.value);
+  if (next && await canRestart()) {
+    selectDeck(next);
+    preferences();
+    if (page === 'stats') renderStats();
+  } else event.target.value = deck.id;
+};
+el('category-select').onchange = async event => {
+  if (!await canRestart()) { event.target.value = category; return; }
+  category = event.target.value;
+  startRound();
+  preferences();
+};
+el('direction').onclick = el('stats-direction').onclick = async () => {
+  if (!await canRestart()) return;
+  reverse = !reverse;
+  startRound();
+  preferences();
+  if (page === 'stats') renderStats();
+};
+for (const b of all('[data-limit]')) b.onclick = async () => {
+  const n = Number(b.dataset.limit);
+  if ((n === limit && current) || !await canRestart()) return;
+  limit = n;
+  startRound();
+  preferences();
+};
+for (const b of all('[data-mode]')) b.onclick = () => {
+  if (b.dataset.mode === mode) return;
+  mode = b.dataset.mode;
+  all('[data-mode]').forEach(button => button.setAttribute('aria-pressed', button === b));
+  if (current && !current.revealed) {
+    show('typing', mode === 'type');
+    show('card-area', mode === 'card');
+  }
+  renderDirections();
+  preferences();
+};
+
+function download(value, name) {
+  const blob = new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function action(caption, handler, symbol = '', style = '', aria = '') {
+  const button = element('button', style, caption);
+  button.type = 'button';
+  if (symbol) button.prepend(icon(symbol));
+  if (aria) {
+    button.setAttribute('aria-label', aria);
+    button.title = aria;
+  }
+  button.onclick = handler;
+  return button;
+}
+
+function renderLibrary() {
+  const target = el('lists');
+  target.replaceChildren();
+  for (const list of decks()) {
+    const local = custom.includes(list);
+    const tile = element('article', 'tile panel');
+    const info = element('div');
+    const pair = element('div', 'langs');
+    pair.append(lang(list.fromLang), '→', lang(list.toLang));
+    info.append(pair, element('h2', '', deckTitle(list)),
+      element('p', 'small', `${wordsLabel(list.items.length)} · ${local ? 'Eigen lijst' : 'Standaardlijst'}`));
+    const buttons = element('div', 'actions');
+    buttons.append(
+      action('Oefenen', async () => {
+        if (deck !== list || !current) {
+          if (!await canRestart()) return;
+          selectDeck(list);
+          preferences();
+        }
+        go('practice');
+      }, '', 'primary'),
+      action(local ? 'Bewerken' : 'Kopie maken', () => openEditor(list, local ? 'edit' : 'copy'), local ? 'edit' : 'copy'),
+      action('', () => download(list, list.id.replace(/[^a-z0-9_-]/gi, '-') + '.json'), 'download', 'bare',
+        `${list.title} downloaden als JSON`)
+    );
+    if (local) buttons.append(action('', async () => {
+      if (!await ask('Eigen lijst verwijderen?', `Je verwijdert “${list.title}” uit deze browser. Je scores blijven bewaard. Download de lijst eerst als je die wilt terugzetten.`, 'Verwijderen')) return;
+      const next = custom.filter(d => d !== list);
+      if (!persist(CUSTOM, next)) return;
+      custom = next;
+      if (deck === list) {
+        round = current = null;
+        selectDeck(decks()[0]);
+        preferences();
+      } else {
+        const option = Array.from(el('deck-select').options).find(o => o.value === list.id);
+        option?.remove();
+      }
+      go('library');
+    }, 'delete', 'bare danger', `${list.title} verwijderen`));
+    tile.append(info, buttons);
+    target.append(tile);
+  }
+}
+
+function addRow(word = {}) {
+  const row = element('div', 'word-editor');
+  row.dataset.id = word.id || newId('word');
+  for (const [key, name] of [['prompt', 'Woord'], ['answer', 'Vertaling'], ['category', 'Categorie']]) {
+    const label = element('label');
+    const input = element('input');
+    input.type = 'text';
+    input.name = key;
+    input.required = key !== 'category';
+    input.placeholder = input.required ? name : 'Algemeen';
+    input.value = word[key] || '';
+    label.append(element('span', '', name), input);
+    row.append(label);
+  }
+  row.append(action('', () => {
+    row.remove();
+    draft.dirty = true;
+  }, 'close', 'bare danger', 'Rij verwijderen'));
+  el('rows').append(row);
+  return row;
+}
+
+function openEditor(list, kind) {
+  draft = { list, kind, dirty: false };
+  go('editor');
+  text('editor-title', { new: 'Nieuwe lijst', edit: 'Lijst bewerken', copy: 'Kopie bewerken', import: 'Lijst importeren' }[kind]);
+  el('list-title').value = kind === 'copy' ? deckTitle(list) + ' (kopie)' : list.title;
+  for (const [id, value] of [['source', list.fromLang], ['target', list.toLang]]) {
+    const codes = [...new Set([...Object.keys(LANGUAGES), list.fromLang, list.toLang])];
+    el(id).replaceChildren(...codes.map(code => new Option(languageName(code), code)));
+    el(id).value = value;
+  }
+  show('edit-error', false);
+  el('rows').replaceChildren();
+  list.items.forEach(addRow);
+  if (!list.items.length) addRow();
+  el('list-title').focus();
+}
+
+el('new-list').onclick = () => openEditor({ title: '', fromLang: 'nl', toLang: 'de', items: [] }, 'new');
+el('add-word').onclick = () => {
+  draft.dirty = true;
+  const row = addRow();
+  row.scrollIntoView({ block: 'center' });
+  row.querySelector('input').focus();
+};
+el('edit-form').oninput = () => { draft.dirty = true; };
+el('cancel-edit').onclick = () => navigate('library');
+el('edit-form').onsubmit = async event => {
+  event.preventDefault();
+  try {
+    const { list, kind } = draft;
+    const editing = kind === 'edit';
+    const title = el('list-title').value.trim();
+    const fromLang = el('source').value, toLang = el('target').value;
+    if (!title) throw new Error('Vul de naam van de lijst in.');
+    if (fromLang === toLang) throw new Error('Kies twee verschillende talen.');
+    const items = all('.word-editor').map(row => {
+      const item = { id: row.dataset.id };
+      row.querySelectorAll('input').forEach(input => { item[input.name] = input.value; });
+      return item;
+    });
+    const data = {
+      id: kind === 'copy' ? newId('custom') : list.id, title, fromLang, toLang, items,
+      speechLang: list.toLang === toLang ? list.speechLang : '',
+      hint: list.toLang === toLang ? list.hint : ''
+    };
+    const next = saveDeck(custom, data, editing ? list.id : null, bundled.map(d => d.id));
+    if (editing && list.items.some(old => !items.some(w => w.id === old.id)) &&
+        !await ask('Woorden verwijderen?', 'De weggelaten woorden verdwijnen uit de lijst zodra je opslaat.', 'Opslaan')) return;
+    if (editing && list === deck && !await canRestart()) return;
+    if (!persist(CUSTOM, next)) return;
+    custom = next;
+    const saved = editing ? next.find(d => d.id === list.id) : next.at(-1);
+    draft = null;
+    if (!activeRound() || (list === deck && editing)) {
+      selectDeck(saved, editing ? category : '', editing && reverse);
+      preferences();
+    } else if (editing) {
+      const option = Array.from(el('deck-select').options).find(o => o.value === saved.id);
+      if (option) option.textContent = `${deckTitle(saved)} · ${languageName(saved.toLang)} (eigen)`;
+    } else {
+      el('deck-select').add(new Option(`${deckTitle(saved)} · ${languageName(saved.toLang)} (eigen)`, saved.id));
+    }
+    go('library');
+    message('Lijst opgeslagen op dit apparaat.', true);
+  } catch (error) {
+    text('edit-error', error.message);
+    show('edit-error', true);
+  }
+};
+
+el('upload-deck-btn').onclick = () => el('upload-deck-file').click();
+el('upload-deck-file').onchange = async event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  try {
+    const list = parseDeck(await file.text(), file.name);
+    openEditor(list, 'import');
+  } catch (error) {
+    message(error instanceof SyntaxError ? 'Dit is geen geldig JSON-bestand.' : error.message);
+  }
+};
+
+function renderStats() {
+  const stats = statistics(deck.items, stateFor);
+  metrics('totals', [
+    [`${stats.learned} / ${deck.items.length}`, 'Geleerd'],
+    [stats.due, 'Te oefenen'],
+    [stats.tries ? Math.round(stats.correct * 100 / stats.tries) + '%' : '–', 'Goed beantwoord']
+  ]);
+  const sum = d => d.correct + d.typo + d.wrong;
+  const max = Math.max(1, ...stats.week.map(sum));
+  const attempts = stats.week.reduce((n, d) => n + sum(d), 0);
+  text('week-total', `${attempts} ${attempts === 1 ? 'antwoord' : 'antwoorden'} in deze richting`);
+  const chart = el('chart');
+  chart.replaceChildren();
+  for (const day of stats.week) {
+    const total = sum(day);
+    const cell = element('div');
+    const column = element('div', 'column');
+    const bars = element('div');
+    bars.style.height = `${100 * total / max}px`;
+    const yes = element('div', 'yes'), no = element('div', 'no');
+    yes.style.flexGrow = day.correct;
+    no.style.flexGrow = total - day.correct;
+    bars.append(yes, no);
+    column.append(element('strong', '', total), bars);
+    const dayLabel = day.date.toLocaleDateString('nl-NL', { weekday: 'short' });
+    cell.title = `${day.date.toLocaleDateString('nl-NL')}: ${day.correct} goed, ${total - day.correct} nog oefenen`;
+    cell.setAttribute('role', 'img');
+    cell.setAttribute('aria-label', cell.title);
+    cell.append(column, dayLabel);
+    chart.append(cell);
+  }
+  const difficult = stats.difficult.slice(0, 10);
+  el('hard-list').replaceChildren();
+  text('difficult-caption', difficult.length ? 'Per woord zie je hoe vaak je het miste, inclusief spelfouten.' :
+    'Hier verschijnen de woorden die je nog eens kunt oefenen.');
+  for (const { word, errors, tries } of difficult) {
+    const { question, answer } = sides(deck, word, reverse);
+    entry(el('hard-list'), question.text, answer.text, `${errors} van ${tries}`);
+  }
+  show('practice-hard', difficult.length);
+  el('practice-hard').onclick = async () => {
+    if (!await canRestart()) return;
+    category = '';
+    el('category-select').value = '';
+    startRound(difficult.map(item => item.word));
+    preferences();
+    go('practice');
+  };
+}
+
+el('export-btn').onclick = () => download(progress, 'taaltrainer-voortgang.json');
+el('import-btn').onclick = () => el('import-file').click();
+el('import-file').onchange = async event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  try {
+    const imported = validateProgress(JSON.parse(await file.text()));
+    if (!Object.keys(imported).length) throw new Error('Dit bestand bevat geen voortgang.');
+    if (!await ask('Voortgang importeren?', 'Je huidige ronde stopt. De scores in het bestand vervangen de bijbehorende scores op dit apparaat. Andere woorden blijven behouden.', 'Importeren')) return;
+    const next = { ...progress };
+    for (const [key, state] of Object.entries(imported)) {
+      // Legacy exports only contain the forward box and due date.
+      next[key] = { ...progress[key], ...state };
+    }
+    if (!persist(PROGRESS, next)) return;
+    progress = next;
+    startRound();
+    renderStats();
+    message('Voortgang geïmporteerd.', true);
+  } catch (error) {
+    message(error instanceof SyntaxError ? 'Dit is geen geldig JSON-bestand.' : error.message);
+  }
+};
+el('reset-btn').onclick = async () => {
+  if (!await ask('Opnieuw beginnen?', `Je wist alle scores van “${deckTitle(deck)}” in beide richtingen. De woorden blijven staan.`, 'Voortgang wissen')) return;
+  const next = Object.fromEntries(Object.entries(progress).filter(([key]) => !key.startsWith(deck.id + ':')));
+  if (!persist(PROGRESS, next)) return;
+  progress = next;
+  startRound();
+  renderStats();
+  message('De voortgang voor deze lijst is gewist.', true);
+};
+
+function go(destination) {
+  page = !deck && ['practice', 'stats'].includes(destination) ? 'library' : destination;
+  window.speechSynthesis?.cancel();
+  for (const id of ['library', 'editor', 'practice', 'stats']) show(id, id === page);
+  show('hero', page === 'practice' || page === 'stats');
+  all('[data-page]').forEach(button => {
+    if (button.dataset.page === page || (page === 'editor' && button.dataset.page === 'library')) {
+      button.setAttribute('aria-current', 'page');
+    } else button.removeAttribute('aria-current');
+  });
+  message();
+  if (page === 'library') renderLibrary();
+  if (page === 'stats') renderStats();
+  if (page === 'practice') counts();
+  window.scrollTo(0, 0);
+}
+
+async function navigate(destination) {
+  if (page === 'editor' && draft?.dirty &&
+      !await ask('Zonder opslaan stoppen?', 'Je niet-opgeslagen wijzigingen gaan verloren.', 'Stoppen')) return;
+  draft = null;
+  go(destination);
+}
+for (const b of all('[data-page]')) b.onclick = () => navigate(b.dataset.page);
+window.addEventListener('beforeunload', event => {
+  if (draft?.dirty) {
+    event.preventDefault();
+    event.returnValue = '';
+  }
+});
+
+async function fetchJSON(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error('Laden mislukt.');
+  return response.json();
+}
+
+async function offlineStatus() {
+  let ready = false;
+  function refresh() {
+    text('status-text', ready ? (navigator.onLine ? 'Offline beschikbaar' : 'Offline') :
+      (navigator.onLine ? 'Online' : 'Geen verbinding'));
+    el('status').classList.toggle('ready', ready);
+  }
+  window.addEventListener('online', refresh);
+  window.addEventListener('offline', refresh);
+  refresh();
+  if (!('serviceWorker' in navigator)) return;
+  try {
+    await navigator.serviceWorker.register('./sw.js');
+    const registration = await navigator.serviceWorker.ready;
+    // Only a worker that confirms this complete installation may report offline readiness.
+    function checkWorker() {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = event => {
+        ready = event.data === 'ready';
+        refresh();
+        channel.port1.close();
+      };
+      registration.active?.postMessage('offline-status', [channel.port2]);
+    }
+    navigator.serviceWorker.addEventListener('controllerchange', checkWorker);
+    checkWorker();
+  } catch {
+    text('status-text', 'Offline opslaan mislukt');
+  }
+}
+
+async function init() {
+  offlineStatus();
+  progress = readStorage(PROGRESS, {}, validateProgress);
+  custom = readStorage(CUSTOM, [], data => data.flatMap(list => {
+    try { return [validateDeck(list)]; }
+    catch {
+      locked.add(CUSTOM);
+      return [];
+    }
+  }));
+  const settings = readStorage(PREFERENCES, {}, v => v && typeof v === 'object' ? v : {});
+  mode = settings.mode === 'card' ? 'card' : 'type';
+  if ([10, 20, 30].includes(settings.limit)) limit = settings.limit;
+  let incomplete = false;
+  try {
+    const index = await fetchJSON('./decks.json');
+    const lists = await Promise.allSettled(index.map(async item => {
+      const d = validateDeck(await fetchJSON(item.file));
+      if (item.id !== d.id) throw new Error('Verkeerde lijstcode.');
+      return d;
+    }));
+    bundled = lists.filter(item => item.status === 'fulfilled').map(item => item.value);
+    incomplete = lists.length !== bundled.length;
+  } catch {
+    incomplete = true;
+  }
+  const saved = decks().find(list => list.id === settings.id);
+  selectDeck(saved || decks()[0], saved ? settings.category : '', !!saved && settings.reverse === true);
+  show('loading', false);
+  go('practice');
+  if (incomplete) message('Niet alle standaardlijsten zijn geladen. Probeer het opnieuw met een verbinding of kies een eigen lijst.');
+  if (locked.size) message('Sommige opgeslagen gegevens konden niet worden gelezen. De oorspronkelijke gegevens zijn behouden.');
+}
+
+init();

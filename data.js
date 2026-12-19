@@ -1,0 +1,123 @@
+// File formats and validation are independent of the UI and storage.
+export const PROGRESS = 'taaltrainer_progress_v2';
+export const CUSTOM = 'taaltrainer_custom_decks_v1';
+
+const object = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const field = value => typeof value === 'string' ? value.trim() : '';
+
+export function newId(prefix) {
+  return prefix + '-' + Array.from(crypto.getRandomValues(new Uint32Array(3)), n => n.toString(36)).join('-');
+}
+
+function identifier(value, fallback) {
+  if (value === undefined || value === null || value === '') return fallback;
+  if (typeof value !== 'string' && !Number.isSafeInteger(value)) throw new Error('Ongeldige identificatie.');
+  const id = String(value);
+  if (!id.trim()) throw new Error('Lege identificatie.');
+  return id;
+}
+
+function language(value) {
+  if (!/^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i.test(field(value))) throw new Error('Ongeldige taalcode.');
+  return field(value);
+}
+
+export function validateDeck(data, title = 'Mijn lijst', defaultLang = 'de') {
+  if (Array.isArray(data)) data = { items: data };
+  if (!object(data) || !Array.isArray(data.items) || !data.items.length) {
+    throw new Error('Voeg minstens één woord met een vertaling toe.');
+  }
+  const ids = new Set();
+  const items = data.items.map((row, i) => {
+    const prompt = field(row?.prompt), answer = field(row?.answer);
+    if (!prompt || !answer || [prompt, answer].some(text => text.split('/').some(s => !s.trim()))) {
+      throw new Error(`Vul op rij ${i + 1} het woord en de vertaling volledig in.`);
+    }
+    const id = identifier(row.id, `item-${i + 1}`);
+    if (ids.has(id)) throw new Error(`Dubbele woordcode op rij ${i + 1}.`);
+    ids.add(id);
+    return { id, prompt, answer, category: field(row.category) || 'Algemeen' };
+  });
+  const fromLang = language(data.fromLang ?? 'nl').toLowerCase();
+  const toLang = language(data.toLang ?? defaultLang).toLowerCase();
+  const id = identifier(data.id, '') || newId('custom');
+  if (id.includes(':')) throw new Error('De lijstcode mag geen dubbele punt bevatten.');
+  return {
+    id, title: field(data.title) || title, items, fromLang, toLang,
+    speechLang: data.speechLang ? language(data.speechLang) : '',
+    hint: field(data.hint)
+  };
+}
+
+function csvRows(text, delimiter) {
+  const rows = [];
+  let row = [], cell = '', quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (char === '"') {
+      if (quoted && text[i + 1] === '"') { cell += '"'; i++; }
+      else quoted = !quoted;
+    } else if (!quoted && (char === delimiter || char === '\n')) {
+      row.push(cell.trim());
+      cell = '';
+      if (char === '\n') {
+        if (row.some(Boolean)) rows.push(row);
+        row = [];
+      }
+    } else cell += char;
+  }
+  if (quoted) throw new Error('Onvolledige aanhalingstekens in CSV.');
+  row.push(cell.trim());
+  if (row.some(Boolean)) rows.push(row);
+  return rows;
+}
+
+export function parseDeck(text, fileName, defaultLang = 'de') {
+  const title = fileName.replace(/\.(csv|json)$/i, '');
+  text = text.replace(/^\uFEFF/, '').trim();
+  if (!/\.csv$/i.test(fileName)) return validateDeck(JSON.parse(text), title, defaultLang);
+  text = text.replace(/\r\n?/g, '\n');
+  const first = text.split('\n')[0].replace(/"(?:[^"]|"")*"/g, '');
+  const rows = csvRows(text, first.split(';').length > first.split(',').length ? ';' : ',');
+  const header = rows[0]?.map(s => s.toLowerCase()) || [];
+  if ((header.includes('prompt') && header.includes('answer')) ||
+      (header.includes('woord') && header.includes('vertaling'))) rows.shift();
+  const items = rows.map((row, i) => {
+    if (row.length !== 2 && row.length !== 3) throw new Error(`Verwacht twee of drie kolommen op rij ${i + 1}.`);
+    const [category, prompt, answer] = row.length === 2 ? ['Algemeen', ...row] : row;
+    return { id: `row-${i + 1}`, category, prompt, answer };
+  });
+  return validateDeck({ title, items, toLang: defaultLang });
+}
+
+function validState(state) {
+  if (!object(state) || !Number.isInteger(state.box) || state.box < 1 || state.box > 5 ||
+      !Number.isFinite(state.nextDue) || state.nextDue < 0) return false;
+  if (state.history === undefined) return true;
+  return object(state.history) && Object.entries(state.history).every(([day, counts]) =>
+    /^\d{4}-\d{2}-\d{2}$/.test(day) && object(counts) && ['correct', 'typo', 'wrong'].every(
+      grade => Number.isSafeInteger(counts[grade]) && counts[grade] >= 0));
+}
+
+export function validateProgress(data) {
+  if (!object(data) || !Object.entries(data).every(([key, state]) =>
+    /^.+:.+$/u.test(key) && validState(state) && (state.reverse === undefined || validState(state.reverse)))) {
+    throw new Error('Ongeldige voortgang. De huidige gegevens zijn behouden.');
+  }
+  return data;
+}
+
+export function saveDeck(lists, deck, existingId, bundledIds) {
+  const checked = validateDeck(deck);
+  // An import with an existing ID is a separate list. Only explicit edits replace data.
+  if (!existingId && (bundledIds.includes(checked.id) || lists.some(d => d.id === checked.id))) {
+    checked.id = newId('custom');
+  }
+  if (existingId) {
+    if (checked.id !== existingId || !lists.some(d => d.id === existingId)) {
+      throw new Error('De oorspronkelijke lijst is niet meer beschikbaar.');
+    }
+    return lists.map(d => d.id === existingId ? checked : d);
+  }
+  return [...lists, checked];
+}
