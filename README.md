@@ -1,6 +1,6 @@
 # TaalTrainer
 
-Oefen Duitse en Franse woorden met Nederlandse vertalingen. De app werkt met gewone HTML, CSS en JavaScript. Er is geen buildstap of account nodig.
+Oefen Duitse, Franse en Engelse woorden met Nederlandse vertalingen. De app werkt met gewone HTML, CSS en JavaScript. Er is geen buildstap of account nodig.
 
 ## Lokaal starten
 
@@ -12,7 +12,7 @@ python -m http.server 8000 --bind 127.0.0.1
 
 Open [TaalTrainer](http://127.0.0.1:8000/) in je browser. Gebruik bij volgende bezoeken hetzelfde adres, dezelfde poort en hetzelfde browserprofiel om je eigen lijsten en scores terug te zien. Je kunt de server stoppen met Ctrl+C.
 
-Voor offline oefenen laad je de app eerst met verbinding. Wacht tot **Offline beschikbaar** verschijnt. Beide standaardlijsten zijn dan opgeslagen. Welke stemmen je offline kunt gebruiken, hangt af van je apparaat.
+Voor offline oefenen laad je de app eerst met verbinding. Wacht tot **Offline beschikbaar** verschijnt. Alle standaardlijsten zijn dan opgeslagen. Welke stemmen je offline kunt gebruiken, hangt af van je apparaat.
 
 ## Oefenen
 

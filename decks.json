@@ -1,4 +1,5 @@
 [
   { "id": "hotel-de", "title": "Hotel & Camping (NL → DE)", "file": "./decks/hotel-de.json" },
-  { "id": "hotel-fr", "title": "Hotel & Camping (NL → FR)", "file": "./decks/hotel-fr.json" }
+  { "id": "hotel-fr", "title": "Hotel & Camping (NL → FR)", "file": "./decks/hotel-fr.json" },
+  { "id": "hotel-en", "title": "Hotel & Camping (NL → EN)", "file": "./decks/hotel-en.json" }
 ]

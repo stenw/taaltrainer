@@ -11,12 +11,13 @@ const index = JSON.parse(file('decks.json'));
 const lists = index.map(entry => validateDeck(JSON.parse(file(entry.file))));
 const de = lists.find(d => d.id === 'hotel-de');
 const fr = lists.find(d => d.id === 'hotel-fr');
+const en = lists.find(d => d.id === 'hotel-en');
 const defaultState = () => ({ box: 1, nextDue: 0 });
 const today = new Date(2026, 6, 12, 14);
 const now = today.getTime();
 
 test('bundled decks match the index and have nonempty, stable IDs', () => {
-  assert.ok(de && fr);
+  assert.ok(de && fr && en);
   assert.equal(new Set(index.map(d => d.id)).size, index.length);
   for (const [i, deck] of lists.entries()) {
     assert.equal(deck.id, index[i].id);
@@ -26,6 +27,7 @@ test('bundled decks match the index and have nonempty, stable IDs', () => {
   }
   const cards = deck => deck.items.map(w => [w.id, w.category, w.prompt]);
   assert.deepEqual(cards(de), cards(fr));
+  assert.deepEqual(cards(de), cards(en));
   assert.equal(new Set(de.items.map(w => w.prompt)).size, de.items.length);
 });
 
@@ -295,4 +297,14 @@ test('missing deck prevents a partial update from taking control', async () => {
   await assert.rejects(fire('install'), /Could not load a deck/);
   assert.equal(status.activated, false);
   assert.ok((await caches.keys()).includes(previous));
+});
+
+test('English answers accept contractions and British or American words', () => {
+  const answer = id => en.items.find(w => w.id === id).answer;
+  assert.equal(evaluate("it's very noisy", answer('problem-noise'), 'en'), 'correct');
+  assert.equal(evaluate('it is very noisy', answer('problem-noise'), 'en'), 'correct');
+  assert.equal(evaluate('the elevator', answer('lift'), 'en'), 'correct');
+  assert.equal(evaluate('the lift', answer('lift'), 'en'), 'correct');
+  assert.equal(evaluate('the elevater', answer('lift'), 'en'), 'typo');
+  assert.equal(evaluate('the stairs', answer('lift'), 'en'), 'wrong');
 });
