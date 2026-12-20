@@ -104,6 +104,31 @@ export function dayKey(date) {
     String(date.getDate()).padStart(2, '0')].join('-');
 }
 
+// Answers per calendar day over all lists and both directions.
+export function dailyTotals(progress) {
+  const totals = {};
+  for (const entry of Object.values(progress)) {
+    for (const state of [entry, entry.reverse]) {
+      for (const [day, c] of Object.entries(state?.history || {})) {
+        totals[day] = (totals[day] || 0) + (c.correct || 0) + (c.typo || 0) + (c.wrong || 0);
+      }
+    }
+  }
+  return totals;
+}
+
+// Days in a row on which the goal was reached, ending today or, if today isn't done yet, yesterday.
+export function goalStreak(totals, goal, today = new Date()) {
+  const date = new Date(today);
+  if ((totals[dayKey(date)] || 0) < goal) date.setDate(date.getDate() - 1);
+  let streak = 0;
+  while ((totals[dayKey(date)] || 0) >= goal) {
+    streak++;
+    date.setDate(date.getDate() - 1);
+  }
+  return streak;
+}
+
 // Keep the original deckId:wordId, box and nextDue fields for forward practice.
 function initial() { return { box: 1, nextDue: 0 }; }
 

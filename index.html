@@ -64,6 +64,7 @@
     .hero::before { content:""; position:absolute; inset:0; border-radius:inherit; background:linear-gradient(90deg,#e1f2ff 23%,transparent 60%); z-index:-1 }
     .overline { display:flex; align-items:center; gap:7px; color:#38628f; font-size:.73rem; font-weight:700; letter-spacing:.11em; text-transform:uppercase }
     .overline .icon { width:16px; height:16px }
+    #goal.done { color:var(--mint); font-weight:600 }
     .title-line { cursor:pointer; position:relative; max-width:60%; gap:14px; margin:4px 0 9px }
     .title-line h1 { overflow-wrap:anywhere }
     .title-line select { position:absolute; inset:0; margin:0; opacity:0; height:100%; width:100%; min-height:100%; font-weight:500 }
@@ -232,7 +233,7 @@
       nav button { padding:0; font-size:.83rem }
       .hero { background-size:auto 100%; background-position:right -34px bottom; padding-inline:15px; min-height:110px }
       .hero::before { background:linear-gradient(90deg,#e1f2ff 36%,#e1f2ffea 54%,transparent 83%) }
-      .title-line { max-width:78% }
+      .title-line { max-width:68% }
       .title-line h1 { font-size:1.31rem }
       .caret { width:22px; height:22px }
       #check-btn,#answer-input { flex:1 1 100%; min-height:48px }
@@ -250,7 +251,7 @@
       nav .icon { display:none }
       .status { font-size:.7rem }
       .title-line h1 { font-size:1.14rem }
-      .title-line { max-width:83% }
+      .title-line { max-width:72% }
       .practice { padding:15px 13px }
       #mobile-options { font-size:.82rem }
       .tile .actions { flex-wrap:wrap }
@@ -276,7 +277,7 @@
   <main class="wrap">
     <p id="notice" class="notice" role="alert" hidden></p>
     <div id="hero" class="hero" hidden>
-      <div class="overline"><svg class="icon" aria-hidden="true"><use href="./icons.svg#book"/></svg> Woordenlijst</div>
+      <div class="overline"><svg class="icon" aria-hidden="true"><use href="./icons.svg#book"/></svg> <span id="deck-kind">Woordenlijst</span></div>
       <div class="title-line">
         <h1 id="deck-name"></h1><span class="caret"><svg class="icon" aria-hidden="true"><use href="./icons.svg#down"/></svg></span>
         <select id="deck-select" aria-label="Woordenlijst kiezen"></select>
@@ -307,6 +308,15 @@
               <button data-limit="10" aria-pressed="true">10</button>
               <button data-limit="20" aria-pressed="false">20</button>
               <button data-limit="30" aria-pressed="false">30</button>
+            </div>
+          </div>
+          <div>
+            <span class="label">Dagdoel (antwoorden)</span>
+            <div class="toggle" role="group" aria-label="Dagdoel">
+              <button data-goal="10" aria-pressed="false">10</button>
+              <button data-goal="20" aria-pressed="true">20</button>
+              <button data-goal="50" aria-pressed="false">50</button>
+              <button data-goal="100" aria-pressed="false">100</button>
             </div>
           </div>
           <p id="short-list" class="small" hidden></p>
@@ -367,6 +377,7 @@
         <div class="below actions small">
           <span><svg class="icon" aria-hidden="true"><use href="./icons.svg#clock"/></svg> <span id="stat-due"></span></span>
           <span><svg class="icon" aria-hidden="true"><use href="./icons.svg#tick"/></svg> <span id="stat-mastered"></span></span>
+          <span id="goal"><svg class="icon" aria-hidden="true"><use href="./icons.svg#cup"/></svg> <span id="stat-goal"></span></span>
         </div>
       </div>
     </section>

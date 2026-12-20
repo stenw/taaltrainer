@@ -1,4 +1,4 @@
-import { LANGUAGES, languageName, sides, withoutHint, evaluate, readState, record, makeRound, summarize, statistics } from './trainer.js';
+import { LANGUAGES, languageName, dailyTotals, goalStreak, dayKey, sides, withoutHint, evaluate, readState, record, makeRound, summarize, statistics } from './trainer.js';
 import { PROGRESS, CUSTOM, newId, validateProgress, validateDeck, parseDeck, parseTable, saveDeck } from './data.js';
 
 const el = id => document.getElementById(id);
@@ -9,7 +9,7 @@ const wordsLabel = n => `${n} ${n === 1 ? 'woord' : 'woorden'}`;
 const FEEDBACK = { correct: 'Goed!', typo: 'Bijna! Let op de spelling.', wrong: 'Nog even oefenen' };
 const PREFERENCES = 'taaltrainer_settings_v1';
 let bundled = [], custom = [], deck, progress = {}, page, round, current, draft;
-let category = '', reverse = false, mode = 'type', limit = 10;
+let category = '', reverse = false, mode = 'type', limit = 10, goal = 20;
 const locked = new Set();
 const displayText = value => value.replace(/ +([?!:;])/g, '\u00a0$1');
 
@@ -76,7 +76,7 @@ function persist(key, value) {
 }
 
 function preferences() {
-  if (deck) persist(PREFERENCES, { id: deck.id, reverse, mode, limit, category });
+  if (deck) persist(PREFERENCES, { id: deck.id, reverse, mode, limit, category, goal });
 }
 
 function deckTitle(d) {
@@ -99,6 +99,7 @@ function renderDirections() {
   for (const id of ['direction', 'stats-direction']) {
     const button = el(id);
     button.disabled = grammar();
+    if (id === 'direction') button.parentElement.hidden = grammar();
     if (grammar()) {
       button.replaceChildren(lang(answer.lang), element('span', '', 'Grammatica'));
       button.setAttribute('aria-label', `Grammatica ${languageName(answer.lang)}`);
@@ -134,7 +135,9 @@ function selectDeck(d, selectedCategory = '', backwards = false) {
   el('deck-select').replaceChildren(...options);
   el('deck-select').value = deck.id;
   text('deck-name', deckTitle(deck));
-  el('deck-info').replaceChildren(lang(deck.toLang), element('span', '', '·'), wordsLabel(deck.items.length));
+  text('deck-kind', deck.type === 'grammar' ? 'Grammatica' : 'Woordenlijst');
+  const size = deck.type === 'grammar' ? `${deck.items.length} ${deck.items.length === 1 ? 'oefening' : 'oefeningen'}` : wordsLabel(deck.items.length);
+  el('deck-info').replaceChildren(lang(deck.toLang), element('span', '', '·'), size);
   el('category-select').replaceChildren(new Option('Alle categorieën', ''), ...categories.map(c => new Option(c, c)));
   el('category-select').value = category;
   startRound();
@@ -167,6 +170,7 @@ function counts() {
   const now = Date.now();
   text('stat-due', states.filter(s => s.nextDue <= now).length + ' te oefenen');
   text('stat-mastered', states.filter(s => s.box >= 4).length + ' geleerd');
+  renderGoal();
   const done = round.results.length;
   text('round-position', `Woord ${Math.min(round.words.length, done + (current?.graded ? 0 : 1))} van ${round.words.length}`);
   el('round-score').querySelector('span').textContent = `${summarize(round.results).correct} goed`;
@@ -315,6 +319,23 @@ el('direction').onclick = el('stats-direction').onclick = async () => {
   preferences();
   if (page === 'stats') renderStats();
 };
+function renderGoal() {
+  const totals = dailyTotals(progress);
+  const done = totals[dayKey(new Date())] || 0;
+  const streak = goalStreak(totals, goal);
+  const reached = done >= goal;
+  el('goal').classList.toggle('done', reached);
+  text('stat-goal', (reached ? `Dagdoel gehaald (${done})` : `Vandaag ${done} van ${goal}`) +
+    (streak > 1 ? ` · ${streak} dagen op rij` : ''));
+  all('[data-goal]').forEach(b => b.setAttribute('aria-pressed', Number(b.dataset.goal) === goal));
+}
+
+for (const b of all('[data-goal]')) b.onclick = () => {
+  goal = Number(b.dataset.goal);
+  renderGoal();
+  preferences();
+};
+
 for (const b of all('[data-limit]')) b.onclick = async () => {
   const n = Number(b.dataset.limit);
   if ((n === limit && current) || !await canRestart()) return;
@@ -714,6 +735,7 @@ async function init() {
   const settings = readStorage(PREFERENCES, {}, v => v && typeof v === 'object' ? v : {});
   mode = settings.mode === 'card' ? 'card' : 'type';
   if ([10, 20, 30].includes(settings.limit)) limit = settings.limit;
+  if ([10, 20, 50, 100].includes(settings.goal)) goal = settings.goal;
   let incomplete = false;
   try {
     const index = await fetchJSON('./decks.json');

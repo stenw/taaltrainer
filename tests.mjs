@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { evaluate, sides, withoutHint, readState, record, statistics, makeRound, summarize } from './trainer.js';
+import { evaluate, sides, withoutHint, readState, record, statistics, makeRound, summarize, dailyTotals, goalStreak } from './trainer.js';
 import { validateDeck, parseDeck, parseTable, validateProgress, saveDeck, PROGRESS, CUSTOM } from './data.js';
 
 const file = path => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -348,4 +348,27 @@ test('pasted word tables from documents, spreadsheets and plain text', () => {
   assert.equal(grouped.items[0].category, 'Unit 2');
   assert.equal(parseTable('a,b', { toLang: 'en' }).items[0].category, 'Algemeen');
   assert.throws(() => parseTable('de kat = the cat\nzomaar een regel', options), /rij 2/);
+});
+
+test('daily goal counts every answer and tracks a streak', () => {
+  const data = {};
+  const at = (d, h = 10) => new Date(2026, 11, d, h).getTime();
+  for (let i = 0; i < 3; i++) record(data, 'food-de', 'brood', false, 'correct', at(18));
+  record(data, 'food-de', 'kaas', true, 'wrong', at(19));
+  record(data, 'grammar-de-cases', 'x', false, 'typo', at(19));
+  record(data, 'food-de', 'kaas', false, 'correct', at(20));
+  const totals = dailyTotals(data);
+  assert.deepEqual(totals, { '2026-12-18': 3, '2026-12-19': 2, '2026-12-20': 1 });
+  assert.equal(goalStreak(totals, 2, new Date(at(20))), 2);
+  assert.equal(goalStreak(totals, 1, new Date(at(20))), 3);
+  assert.equal(goalStreak(totals, 3, new Date(at(20))), 0);
+  assert.equal(goalStreak({}, 10, new Date(at(20))), 0);
+});
+
+test('bundled themed lists line up across languages', () => {
+  const food = ['food-de', 'food-fr', 'food-en'].map(id => lists.find(d => d.id === id));
+  assert.ok(food.every(Boolean));
+  const cards = deck => deck.items.map(w => [w.id, w.category, w.prompt]);
+  assert.deepEqual(cards(food[0]), cards(food[1]));
+  assert.deepEqual(cards(food[0]), cards(food[2]));
 });

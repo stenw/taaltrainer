@@ -20,6 +20,8 @@ Voor offline oefenen laad je de app eerst met verbinding. Wacht tot **Offline be
 - Kies typen of kaartjes en een ronde van 10, 20 of 30 woorden. Een kleinere selectie bevat elk woord één keer. Woorden die aan de beurt zijn komen eerst.
 - Een goed antwoord schuift het woord één vak op. De herhaaltermijnen zijn 4 uur, 1 dag, 3 dagen en 7 dagen. Vanaf vak 4 telt het woord als geleerd.
 - Een kleine spelfout laat het woord in hetzelfde vak. Een fout antwoord zet het terug in vak 1. In beide gevallen kun je het woord direct opnieuw oefenen na de ronde.
+- Kies een **Dagdoel** van 10, 20, 50 of 100 antwoorden. Onder de oefening zie je hoeveel je vandaag al hebt gedaan, over alle lijsten samen, en hoeveel dagen op rij je het doel haalde.
+- Naast woordenlijsten zijn er grammaticalijsten voor Duits, Frans en Engels. Daar typ je alleen het ontbrekende woord of de werkwoordsvorm, en telt een kleine fout als fout.
 - **Voortgang** toont de resultaten van de hele gekozen lijst in één richting. De grafiek toont de laatste zeven kalenderdagen. Het slagingspercentage en de tien lastigste woorden gebruiken alle vastgelegde pogingen. Oude scores blijven behouden. Voor eerdere versies zijn geen dagtotalen beschikbaar.
 
 ## Woordenlijsten en reservekopieën
