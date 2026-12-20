@@ -1,4 +1,5 @@
 // File formats and validation are independent of the UI and storage.
+import { MAX_BOX } from './trainer.js';
 export const PROGRESS = 'taaltrainer_progress_v2';
 export const CUSTOM = 'taaltrainer_custom_decks_v1';
 
@@ -166,7 +167,7 @@ export function parseDeck(text, fileName, defaultLang = 'de') {
 }
 
 function validState(state) {
-  if (!object(state) || !Number.isInteger(state.box) || state.box < 1 || state.box > 5 ||
+  if (!object(state) || !Number.isInteger(state.box) || state.box < 1 || state.box > MAX_BOX ||
       !Number.isFinite(state.nextDue) || state.nextDue < 0) return false;
   if (state.history === undefined) return true;
   return object(state.history) && Object.entries(state.history).every(([day, counts]) =>
