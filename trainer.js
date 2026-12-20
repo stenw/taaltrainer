@@ -1,5 +1,11 @@
 // Pure practice rules shared by the browser and the dependency-free tests.
-export const INTERVALS = [0, 0, 4, 24, 72, 168];
+// Hours until a word comes back, per box. Box 1 is always due; each correct answer
+// on a due word moves it up one box, so well-known words return less and less often.
+export const INTERVALS = [0, 0, 4, 24, 72, 168, 336, 720, 1440];
+export const MAX_BOX = INTERVALS.length - 1;
+// A word answered wrong in a round comes back this many cards later, at most this often.
+export const REPEAT_GAP = 3;
+export const MAX_REPEATS = 2;
 export const LANGUAGES = {
   nl: 'Nederlands', de: 'Duits', fr: 'Frans', en: 'Engels',
   es: 'Spaans', it: 'Italiaans', pt: 'Portugees'
@@ -93,9 +99,19 @@ export function makeRound(words, limit, stateFor, now = Date.now(), random = Mat
   return { words: cards.slice(0, limit).map(c => c.word), results: [] };
 }
 
+// Put a missed word back into the round a few cards later, unless it came back often enough.
+export function requeue(round, word, gap = REPEAT_GAP) {
+  const repeats = round.results.filter(r => r.word === word && r.repeat).length;
+  if (repeats >= MAX_REPEATS) return false;
+  const at = Math.min(round.words.length, round.results.length + gap);
+  round.words.splice(at, 0, word);
+  return true;
+}
+
+// Only the first answer to each word counts; repeats within a round are extra practice.
 export function summarize(results) {
   const count = { correct: 0, typo: 0, wrong: 0 };
-  for (const result of results) count[result.grade]++;
+  for (const result of results) if (!result.repeat) count[result.grade]++;
   return count;
 }
 
@@ -143,9 +159,14 @@ export function record(progress, deckId, wordId, reverse, grade, now = Date.now(
   const old = readState(progress, deckId, wordId, reverse);
   const state = { ...old };
   // A minor typo keeps the current box and schedules another try immediately.
-  if (grade === 'correct') state.box = Math.min(5, state.box + 1);
+  // A correct answer before the word is due keeps its box and date: practising
+  // the same list again on one day should not push words months ahead.
+  if (grade === 'correct' && old.nextDue <= now) {
+    state.box = Math.min(MAX_BOX, state.box + 1);
+    state.nextDue = now + INTERVALS[state.box] * 3600000;
+  }
   if (grade === 'wrong') state.box = 1;
-  state.nextDue = now + (grade === 'correct' ? INTERVALS[state.box] * 3600000 : 0);
+  if (grade !== 'correct') state.nextDue = now;
   const day = dayKey(new Date(now));
   const counts = { correct: 0, typo: 0, wrong: 0, ...old.history?.[day] };
   counts[grade]++;

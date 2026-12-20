@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { evaluate, sides, withoutHint, readState, record, statistics, makeRound, summarize, dailyTotals, goalStreak } from './trainer.js';
+import { evaluate, sides, withoutHint, readState, record, statistics, makeRound, requeue, summarize, dailyTotals, goalStreak } from './trainer.js';
 import { validateDeck, parseDeck, parseTable, validateProgress, saveDeck, PROGRESS, CUSTOM } from './data.js';
 
 const file = path => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -133,10 +133,12 @@ test('legacy exports, direction isolation, Leitner intervals and typo policy', (
   const forward = () => readState(data, 'hotel-de', 'kamer', false);
   const reverse = () => readState(data, 'hotel-de', 'kamer', true);
   assert.deepEqual(reverse(), defaultState());
-  for (const [box, hours] of [[2, 4], [3, 24], [4, 72], [5, 168], [5, 168]]) {
-    record(data, 'hotel-de', 'kamer', true, 'correct', now);
+  let at = now;
+  for (const [box, hours] of [[2, 4], [3, 24], [4, 72], [5, 168], [6, 336], [7, 720], [8, 1440], [8, 1440]]) {
+    record(data, 'hotel-de', 'kamer', true, 'correct', at);
     assert.equal(reverse().box, box);
-    assert.equal(reverse().nextDue, now + hours * 3600000);
+    assert.equal(reverse().nextDue, at + hours * 3600000);
+    at = reverse().nextDue;
   }
   assert.equal(forward().box, 3);
   assert.equal(forward().nextDue, 100);
@@ -145,7 +147,7 @@ test('legacy exports, direction isolation, Leitner intervals and typo policy', (
   assert.equal(forward().nextDue, now);
   record(data, 'hotel-de', 'kamer', false, 'wrong', now);
   assert.equal(forward().box, 1);
-  assert.equal(reverse().box, 5);
+  assert.equal(reverse().box, 8);
   assert.deepEqual(readState(data, 'hotel-fr', 'kamer', true), defaultState());
   assert.deepEqual(validateProgress(JSON.parse(JSON.stringify(data))), data);
 });
@@ -205,7 +207,7 @@ test('invalid input is rejected before writing and no imported text is rendered 
   for (const value of [null, [], [null], [de.items[0], de.items[0]], [{ prompt: {}, answer: 'a' }]]) {
     assert.throws(() => validateDeck(value));
   }
-  for (const value of [null, [], { 'bad': {} }, { 'a:b': { box: 6, nextDue: 1 } },
+  for (const value of [null, [], { 'bad': {} }, { 'a:b': { box: 9, nextDue: 1 } },
     { 'a:b': { box: 3, nextDue: 1, reverse: {} } }, { 'a:b': { box: 2, nextDue: 1, history: { x: {} } } }]) {
     assert.throws(() => validateProgress(value));
   }
@@ -415,4 +417,38 @@ test('a lesson link carries a whole list in the part after #, and broken links a
   assert.equal(await readLessonLink('https://example.org/app/'), null);
   await assert.rejects(readLessonLink(link.slice(0, -12)), /leslink/);
   await assert.rejects(readLessonLink('#les=!!!'), /leslink/);
+});
+
+test('a correct answer before the word is due keeps its box and date', () => {
+  const data = {};
+  record(data, 'food-de', 'brood', false, 'correct', now);
+  const due = readState(data, 'food-de', 'brood', false).nextDue;
+  assert.equal(due, now + 4 * 3600000);
+  record(data, 'food-de', 'brood', false, 'correct', now + 60000);
+  assert.equal(readState(data, 'food-de', 'brood', false).box, 2);
+  assert.equal(readState(data, 'food-de', 'brood', false).nextDue, due);
+  record(data, 'food-de', 'brood', false, 'correct', due);
+  assert.equal(readState(data, 'food-de', 'brood', false).box, 3);
+  record(data, 'food-de', 'brood', false, 'wrong', due + 1);
+  assert.deepEqual([readState(data, 'food-de', 'brood', false).box, readState(data, 'food-de', 'brood', false).nextDue], [1, due + 1]);
+});
+
+test('missed words come back later in the round, at most twice, and only first answers count', () => {
+  const words = ['a', 'b', 'c', 'd', 'e'].map(id => ({ id }));
+  const round = { words: words.slice(), results: [] };
+  const answer = (grade) => {
+    const word = round.words[round.results.length];
+    const repeat = round.results.some(r => r.word === word);
+    round.results.push({ word, grade, repeat });
+    if (grade !== 'correct') requeue(round, word);
+    return word.id;
+  };
+  assert.equal(answer('wrong'), 'a');
+  assert.deepEqual(round.words.map(w => w.id), ['a', 'b', 'c', 'd', 'a', 'e']);
+  answer('correct'); answer('correct'); answer('correct');
+  assert.equal(answer('wrong'), 'a');
+  assert.equal(answer('correct'), 'e');
+  assert.equal(answer('typo'), 'a');
+  assert.equal(round.results.length, round.words.length);
+  assert.deepEqual(summarize(round.results), { correct: 4, typo: 0, wrong: 1 });
 });
