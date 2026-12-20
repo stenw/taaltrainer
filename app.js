@@ -1,4 +1,4 @@
-import { LANGUAGES, languageName, dailyTotals, goalStreak, dayKey, sides, withoutHint, evaluate, readState, record, makeRound, requeue, summarize, statistics } from './trainer.js';
+import { LANGUAGES, languageName, dailyTotals, goalStreak, dayKey, sides, listening, withoutHint, evaluate, readState, record, makeRound, requeue, summarize, statistics } from './trainer.js';
 import { PROGRESS, CUSTOM, COVER_LIMIT, LINK_PREFIX, lessonLink, readLessonLink, newId, validateProgress, validateDeck, parseDeck, parseTable, saveDeck } from './data.js';
 
 const el = id => document.getElementById(id);
@@ -11,6 +11,8 @@ const PREFERENCES = 'taaltrainer_settings_v1';
 let bundled = [], custom = [], deck, progress = {}, page, round, current, draft;
 let category = '', reverse = false, mode = 'type', limit = 10, goal = 20;
 const locked = new Set();
+const MODES = { type: 'Typen', card: 'Kaartjes', listen: 'Luisteren' };
+const speechAvailable = Boolean(window.speechSynthesis);
 const displayText = value => value.replace(/ +([?!:;])/g, '\u00a0$1');
 
 function element(tag, className = '', value = '') {
@@ -96,10 +98,20 @@ function lang(code) {
 
 function renderDirections() {
   const { question, answer } = sides(deck, deck.items[0], reverse);
+  el('mode-listen').disabled = grammar() || !speechAvailable;
+  el('mode-listen').title = !speechAvailable ? 'Deze browser kan geen woorden voorlezen' :
+    grammar() ? 'Luisteren werkt alleen met woordenlijsten' : 'Luister naar het woord en typ wat je hoort';
+  all('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === activeMode()));
   for (const id of ['direction', 'stats-direction']) {
     const button = el(id);
-    button.disabled = grammar();
-    if (id === 'direction') button.parentElement.hidden = grammar();
+    button.disabled = grammar() || listen();
+    if (listen()) {
+      const heard = sides(deck, deck.items[0], false).answer;
+      button.replaceChildren(lang(heard.lang), element('span', '', 'Luisteren'));
+      button.setAttribute('aria-label', `${languageName(heard.lang)} luisteren`);
+      continue;
+    }
+    if (id === 'direction') button.parentElement.hidden = grammar() || listen();
     if (grammar()) {
       button.replaceChildren(lang(answer.lang), element('span', '', 'Grammatica'));
       button.setAttribute('aria-label', `Grammatica ${languageName(answer.lang)}`);
@@ -110,14 +122,19 @@ function renderDirections() {
   }
   const short = code => code.toUpperCase();
   el('mobile-options').querySelector('span').textContent =
-    `${grammar() ? short(answer.lang) + ' grammatica' : short(question.lang) + ' → ' + short(answer.lang)} · ${mode === 'type' ? 'Typen' : 'Kaartjes'} · ${limit}` +
+    `${grammar() ? short(answer.lang) + ' grammatica' : listen() ? short(sides(deck, deck.items[0], false).answer.lang) :
+      short(question.lang) + ' → ' + short(answer.lang)} · ${MODES[activeMode()]} · ${limit}` +
     (category ? ' · ' + category : '');
 }
 
 const decks = () => [...bundled, ...custom];
 const grammar = () => deck?.type === 'grammar';
 const filtered = () => deck.items.filter(w => !category || w.category === category);
-const stateFor = w => readState(progress, deck.id, w.id, reverse);
+// Listening needs speech and a word list; otherwise the round falls back to typing.
+const listen = () => mode === 'listen' && speechAvailable && !grammar();
+const activeMode = () => mode === 'listen' && !listen() ? 'type' : mode;
+const side = () => listen() ? 'listen' : reverse;
+const stateFor = w => readState(progress, deck.id, w.id, side());
 
 function selectDeck(d, selectedCategory = '', backwards = false) {
   deck = d;
@@ -155,7 +172,6 @@ function startRound(selection) {
     nothingDue ? 'Er is nu niets aan de beurt. Je oefent woorden die je al kent; ze schuiven daardoor niet verder op.' :
     `Deze selectie bevat ${wordsLabel(pool.length)}. Je oefent elk woord één keer.`);
   all('[data-limit]').forEach(b => b.setAttribute('aria-pressed', Number(b.dataset.limit) === limit));
-  all('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === mode));
   renderDirections();
   nextWord(false);
 }
@@ -194,7 +210,8 @@ function nextWord(focus = true) {
     return;
   }
   const repeat = round.results.some(r => r.word === word);
-  current = { word, ...sides(deck, word, reverse), graded: false, revealed: false, repeat };
+  const card = listen() ? listening(deck, word) : sides(deck, word, reverse);
+  current = { word, ...card, graded: false, revealed: false, repeat };
   const { question, answer } = current;
   text('card-category', repeat ? `${word.category} · nog een keer` : word.category);
   text('prompt-word', displayText(question.text));
@@ -203,16 +220,21 @@ function nextWord(focus = true) {
   const input = el('answer-input');
   input.value = '';
   input.lang = answer.lang;
-  input.placeholder = `Typ het antwoord in het ${languageName(answer.lang)}`;
+  input.placeholder = listen() ? `Typ wat je hoort in het ${languageName(answer.lang)}` :
+    `Typ het antwoord in het ${languageName(answer.lang)}`;
   const hints = { de: 'Je mag ae, oe, ue en ss typen voor ä, ö, ü en ß.', fr: 'Je mag Franse accenten weglaten.' };
-  text('type-hint', (!reverse && deck.hint) || hints[answer.lang] || 'Hoofdletters en leestekens tellen niet mee.');
-  show('typing', mode === 'type');
-  show('card-area', mode === 'card');
+  text('type-hint', listen() ? 'Niet goed verstaan? Tik nog een keer op Luister of kies Langzaam.' :
+    (!reverse && deck.hint) || hints[answer.lang] || 'Hoofdletters en leestekens tellen niet mee.');
+  show('prompt-line', !listen());
+  show('listen-area', listen());
+  show('typing', activeMode() !== 'card');
+  show('card-area', activeMode() === 'card');
   show('response', false);
-  show('hear-question', Boolean(window.speechSynthesis));
-  show('speak-btn', Boolean(window.speechSynthesis));
+  show('hear-question', speechAvailable);
+  show('speak-btn', speechAvailable);
   counts();
-  if (focus) el(mode === 'type' ? 'answer-input' : 'show-answer-btn').focus({ preventScroll: true });
+  if (focus) el(activeMode() === 'card' ? 'show-answer-btn' : 'answer-input').focus({ preventScroll: true });
+  if (listen() && page === 'practice') speak(question);
 }
 
 function reveal(grade, input = '') {
@@ -223,6 +245,8 @@ function reveal(grade, input = '') {
   el('feedback').dataset.grade = grade || '';
   text('feedback-title', grade ? FEEDBACK[grade] : 'Het antwoord');
   text('answer', displayText(current.answer.text));
+  text('meaning', current.meaning ? `Betekenis: ${displayText(current.meaning.text)}` : '');
+  show('meaning', current.meaning);
   text('submitted', input && grade !== 'correct' ? `Jouw antwoord: ${input}` : '');
   show('submitted', input && grade !== 'correct');
   show('card-rate-row', !grade);
@@ -236,7 +260,7 @@ function gradeWord(grade, input = '') {
   current.graded = true;
   // Only the first answer in a round moves the word between boxes.
   if (!current.repeat) {
-    record(progress, deck.id, current.word.id, reverse, grade);
+    record(progress, deck.id, current.word.id, side(), grade);
     persist(PROGRESS, progress);
   }
   round.results.push({ ...current, grade, input });
@@ -246,12 +270,14 @@ function gradeWord(grade, input = '') {
   else reveal(grade, input);
 }
 
-function speak(side) {
-  if (!window.speechSynthesis || !side) return;
+function speak(side, rate = 1) {
+  if (!speechAvailable || !side) return;
   const speech = new SpeechSynthesisUtterance(withoutHint(side.text.split('/')[0].trim(), side.lang));
   speech.lang = side.voice;
+  speech.rate = rate;
   speech.onerror = event => {
-    if (!['canceled', 'interrupted'].includes(event.error)) message('Uitspraak is niet beschikbaar voor deze taal op dit apparaat.');
+    // Some browsers only allow speech after a tap; the learner can then use the Luister button.
+    if (!['canceled', 'interrupted', 'not-allowed'].includes(event.error)) message('Uitspraak is niet beschikbaar voor deze taal op dit apparaat.');
   };
   window.speechSynthesis.cancel();
   window.speechSynthesis.speak(speech);
@@ -284,7 +310,7 @@ function renderSummary() {
   review.replaceChildren();
   const missed = first.filter(r => r.grade !== 'correct');
   show('retry', missed.length);
-  for (const r of missed) entry(review, r.question.text, r.answer.text, r.grade === 'typo' ? 'Spelfout' : 'Nog oefenen', r.input);
+  for (const r of missed) entry(review, r.meaning ? r.answer.text : r.question.text, (r.meaning || r.answer).text, r.grade === 'typo' ? 'Spelfout' : 'Nog oefenen', r.input);
   el('summary').querySelector('h2').focus();
 }
 
@@ -298,6 +324,8 @@ el('type-area').onsubmit = event => {
 el('skip').onclick = () => gradeWord('wrong');
 el('next-btn').onclick = () => nextWord();
 el('hear-question').onclick = () => speak(current.question);
+el('listen-btn').onclick = () => { speak(current.question); el('answer-input').focus({ preventScroll: true }); };
+el('listen-slow').onclick = () => { speak(current.question, 0.6); el('answer-input').focus({ preventScroll: true }); };
 el('speak-btn').onclick = () => speak(current.answer);
 el('show-answer-btn').onclick = () => reveal();
 el('rate-right').onclick = () => gradeWord('correct');
@@ -353,11 +381,16 @@ for (const b of all('[data-limit]')) b.onclick = async () => {
   startRound();
   preferences();
 };
-for (const b of all('[data-mode]')) b.onclick = () => {
-  if (b.dataset.mode === mode) return;
+for (const b of all('[data-mode]')) b.onclick = async () => {
+  if (b.dataset.mode === activeMode()) return;
+  const wasListening = listen();
+  // Listening keeps its own scores, so switching to or from it starts a new round.
+  if ((wasListening || b.dataset.mode === 'listen') && !await canRestart()) return;
   mode = b.dataset.mode;
-  all('[data-mode]').forEach(button => button.setAttribute('aria-pressed', button === b));
-  if (current && !current.revealed) {
+  if (wasListening !== listen()) {
+    startRound();
+    if (page === 'stats') renderStats();
+  } else if (current && !current.revealed) {
     show('typing', mode === 'type');
     show('card-area', mode === 'card');
   }
@@ -700,7 +733,7 @@ function renderStats() {
   const sum = d => d.correct + d.typo + d.wrong;
   const max = Math.max(1, ...stats.week.map(sum));
   const attempts = stats.week.reduce((n, d) => n + sum(d), 0);
-  text('week-total', `${attempts} ${attempts === 1 ? 'antwoord' : 'antwoorden'} in deze richting`);
+  text('week-total', `${attempts} ${attempts === 1 ? 'antwoord' : 'antwoorden'} ${listen() ? 'bij luisteren' : 'in deze richting'}`);
   const chart = el('chart');
   chart.replaceChildren();
   for (const day of stats.week) {
@@ -726,7 +759,7 @@ function renderStats() {
   text('difficult-caption', difficult.length ? 'Per woord zie je hoe vaak je het miste, inclusief spelfouten.' :
     'Hier verschijnen de woorden die je nog eens kunt oefenen.');
   for (const { word, errors, tries } of difficult) {
-    const { question, answer } = sides(deck, word, reverse);
+    const { question, answer } = sides(deck, word, listen() ? true : reverse);
     entry(el('hard-list'), question.text, answer.text, `${errors} van ${tries}`);
   }
   show('practice-hard', difficult.length);
@@ -765,7 +798,7 @@ el('import-file').onchange = async event => {
   }
 };
 el('reset-btn').onclick = async () => {
-  if (!await ask('Opnieuw beginnen?', `Je wist alle scores van “${deckTitle(deck)}” in beide richtingen. De woorden blijven staan.`, 'Voortgang wissen')) return;
+  if (!await ask('Opnieuw beginnen?', `Je wist alle scores van “${deckTitle(deck)}” in beide richtingen en bij luisteren. De woorden blijven staan.`, 'Voortgang wissen')) return;
   const next = Object.fromEntries(Object.entries(progress).filter(([key]) => !key.startsWith(deck.id + ':')));
   if (!persist(PROGRESS, next)) return;
   progress = next;
@@ -853,7 +886,7 @@ async function init() {
     }
   }));
   const settings = readStorage(PREFERENCES, {}, v => v && typeof v === 'object' ? v : {});
-  mode = settings.mode === 'card' ? 'card' : 'type';
+  mode = ['card', 'listen'].includes(settings.mode) ? settings.mode : 'type';
   if ([10, 20, 30].includes(settings.limit)) limit = settings.limit;
   if ([10, 20, 50, 100].includes(settings.goal)) goal = settings.goal;
   let incomplete = false;

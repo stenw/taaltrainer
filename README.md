@@ -17,6 +17,7 @@ Voor offline oefenen laad je de app eerst met verbinding. Wacht tot **Offline be
 ## Oefenen
 
 - Kies bovenaan de woordenlijst. De knop **Vertaalrichting** wisselt de vraag- en antwoordtaal om. Op een telefoon vind je de instellingen onder de balk met de taalcodes.
+- Kies **Luisteren** om je oor te trainen. De app leest het woord in de vreemde taal voor en jij typt wat je hoort. Met **Luister** hoor je het woord nog een keer, met **Langzaam** rustiger. Na het controleren zie je ook de Nederlandse betekenis. Luisteren werkt met alle woordenlijsten, ook met lijsten die je zelf hebt geïmporteerd, maar niet met grammaticalijsten. Het heeft een eigen vak per woord, los van de twee vertaalrichtingen, en telt mee voor je dagdoel. De browser moet een stem hebben voor die taal; op een iPad en de meeste Android-telefoons is dat standaard zo.
 - Kies typen of kaartjes en een ronde van 10, 20 of 30 woorden. Een kleinere selectie bevat elk woord één keer. Woorden die aan de beurt zijn komen eerst.
 - De app gebruikt herhaling met tussenpozen. Elk woord zit in een vak. Een goed antwoord op een woord dat aan de beurt is, schuift het één vak op. Het woord komt dan terug na 4 uur, 1 dag, 3 dagen, 1 week, 2 weken, 1 maand en daarna steeds na 2 maanden. Vanaf vak 4 telt het woord als geleerd.
 - Een goed antwoord op een woord dat nog niet aan de beurt is, verandert niets aan het vak. Zo schuiven woorden niet maanden vooruit als je dezelfde lijst op één dag vaak oefent.

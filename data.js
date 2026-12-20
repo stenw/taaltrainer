@@ -177,7 +177,8 @@ function validState(state) {
 
 export function validateProgress(data) {
   if (!object(data) || !Object.entries(data).every(([key, state]) =>
-    /^.+:.+$/u.test(key) && validState(state) && (state.reverse === undefined || validState(state.reverse)))) {
+    /^.+:.+$/u.test(key) && validState(state) &&
+    ['reverse', 'listen'].every(name => state[name] === undefined || validState(state[name])))) {
     throw new Error('Ongeldige voortgang. De huidige gegevens zijn behouden.');
   }
   return data;
