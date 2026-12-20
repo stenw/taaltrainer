@@ -83,6 +83,18 @@ Maak je een lesbestand zelf, houd dan deze opbouw aan:
 | `items[].id` | aanbevolen | Vaste code per woord, uniek binnen de les. Hieraan hangen je scores. |
 | `items[].category` | nee | Onderdeel van de les, bijvoorbeeld *Unit 1 · Words A*. Je kunt in de app per categorie oefenen. |
 
+### Een les op een iPad of telefoon zetten
+
+Met een leslink zet je een eigen lijst op een ander apparaat zonder bestanden te kopiëren.
+
+1. Kies op je computer bij de lijst onder **Woordenlijsten** de deelknop. Je browser deelt de link of kopieert hem.
+2. Stuur de link naar de iPad, bijvoorbeeld met AirDrop, Berichten of mail.
+3. Tik op de iPad op de link. De app opent met de les. Kies **Lijst opslaan**.
+
+Gebruik je de app vanaf het beginscherm van de iPad, kopieer dan de link en plak hem onder **Woordenlijsten** bij **Plak een leslink**. Een app op het beginscherm bewaart zijn lijsten los van Safari.
+
+De woorden zitten in de link zelf, achter `#les=`. Dat deel van een adres stuurt de browser nooit naar de server, dus de les wordt nergens online opgeslagen of gepubliceerd. Scores blijven op het apparaat waarop geoefend wordt.
+
 Gebruik `/` tussen gelijkwaardige antwoorden. Noem een bestand naar boek en les, bijvoorbeeld `ni-vwo1-unit-1.json`. Een import van een les die al in de app staat maakt een aparte kopie. Wil je een les aanvullen, bewerk dan de lijst in de app en download hem opnieuw.
 
 ## Controleren en publiceren

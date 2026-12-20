@@ -34,6 +34,40 @@ function language(value) {
   return field(value);
 }
 
+// A lesson link carries a whole list after the # of the app's address. Browsers never send that
+// part to the web server, so a shared lesson is not stored or published anywhere.
+export const LINK_PREFIX = '#les=';
+
+async function pipe(bytes, stream) {
+  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+}
+
+export async function lessonLink(deck, address) {
+  const { id, title, book, cover, fromLang, toLang, speechLang, hint, type, items } = validateDeck(deck);
+  const json = JSON.stringify({ id, title, book, cover, fromLang, toLang, speechLang, hint, type, items });
+  const packed = await pipe(new TextEncoder().encode(json), new CompressionStream('deflate-raw'));
+  let binary = '';
+  for (let i = 0; i < packed.length; i += 0x8000) binary += String.fromCharCode(...packed.subarray(i, i + 0x8000));
+  const code = btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return address.split('#')[0] + LINK_PREFIX + code;
+}
+
+// Returns the list in a lesson link, or null when the text holds no lesson link.
+export async function readLessonLink(text) {
+  const at = String(text).indexOf(LINK_PREFIX);
+  if (at < 0) return null;
+  const code = String(text).slice(at + LINK_PREFIX.length).trim();
+  let data;
+  try {
+    const binary = atob(code.replace(/-/g, '+').replace(/_/g, '/'));
+    const bytes = await pipe(Uint8Array.from(binary, c => c.charCodeAt(0)), new DecompressionStream('deflate-raw'));
+    data = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    throw new Error('Deze leslink is onvolledig of beschadigd. Vraag een nieuwe link of kopieer hem opnieuw.');
+  }
+  return validateDeck(data);
+}
+
 export function validateDeck(data, title = 'Mijn lijst', defaultLang = 'de') {
   if (Array.isArray(data)) data = { items: data };
   if (!object(data) || !Array.isArray(data.items) || !data.items.length) {
