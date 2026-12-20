@@ -85,7 +85,7 @@ function deckTitle(d) {
 
 function lang(code) {
   const label = element('span', 'row');
-  if (['nl', 'de', 'fr'].includes(code)) {
+  if (['nl', 'de', 'fr', 'en'].includes(code)) {
     const flag = element('i', 'flag');
     flag.dataset.lang = code;
     label.append(flag);
