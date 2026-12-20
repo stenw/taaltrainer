@@ -73,7 +73,8 @@ self.addEventListener('fetch', event => {
       return response;
     });
     if (!cached) return network;
-    const slow = new Promise(resolve => setTimeout(() => resolve(cached), TIMEOUT));
-    return Promise.race([network.catch(() => cached), slow]);
+    let timer;
+    const slow = new Promise(resolve => { timer = setTimeout(() => resolve(cached), TIMEOUT); });
+    return Promise.race([network.catch(() => cached), slow]).finally(() => clearTimeout(timer));
   })());
 });

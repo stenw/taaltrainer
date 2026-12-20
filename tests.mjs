@@ -253,7 +253,7 @@ function worker() {
     skipWaiting: async () => { status.activated = true; },
     clients: { claim: async () => { status.claimed = true; } }
   };
-  runInNewContext(file('sw.js'), { self, caches, fetch, Request, URL });
+  runInNewContext(file('sw.js'), { self, caches, fetch, Request, URL, setTimeout, clearTimeout });
   function fire(name, params = {}) {
     let result;
     const wait = promise => { result = promise; };
@@ -287,6 +287,18 @@ test('fresh install caches both complete decks and the app at a subpath before g
     assert.equal(await (await get(path)).text(), file(path), path);
   }
   assert.equal(get('https://test.invalid/outside.json'), undefined);
+});
+
+test('online, the worker serves the newest files and falls back to the cache when offline', async () => {
+  const { caches, fire, get, status, scope } = worker();
+  await fire('install');
+  await fire('activate');
+  const cache = await caches.open((await caches.keys()).find(k => k.startsWith('taaltrainer:' + scope)));
+  await cache.put(new URL('app.js', scope).href, new Response('old app'));
+  assert.equal(await (await get('app.js')).text(), file('app.js'));
+  status.online = false;
+  assert.equal(await (await get('app.js')).text(), 'old app');
+  assert.equal(await (await get('./?launch=2')).text(), file('index.html'));
 });
 
 test('missing deck prevents a partial update from taking control', async () => {
