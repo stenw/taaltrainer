@@ -255,7 +255,7 @@ function worker() {
     skipWaiting: async () => { status.activated = true; },
     clients: { claim: async () => { status.claimed = true; } }
   };
-  runInNewContext(file('sw.js'), { self, caches, fetch, Request, URL });
+  runInNewContext(file('sw.js'), { self, caches, fetch, Request, URL, setTimeout, clearTimeout });
   function fire(name, params = {}) {
     let result;
     const wait = promise => { result = promise; };
@@ -289,6 +289,18 @@ test('fresh install caches both complete decks and the app at a subpath before g
     assert.equal(await (await get(path)).text(), file(path), path);
   }
   assert.equal(get('https://test.invalid/outside.json'), undefined);
+});
+
+test('online, the worker serves the newest files and falls back to the cache when offline', async () => {
+  const { caches, fire, get, status, scope } = worker();
+  await fire('install');
+  await fire('activate');
+  const cache = await caches.open((await caches.keys()).find(k => k.startsWith('taaltrainer:' + scope)));
+  await cache.put(new URL('app.js', scope).href, new Response('old app'));
+  assert.equal(await (await get('app.js')).text(), file('app.js'));
+  status.online = false;
+  assert.equal(await (await get('app.js')).text(), 'old app');
+  assert.equal(await (await get('./?launch=2')).text(), file('index.html'));
 });
 
 test('missing deck prevents a partial update from taking control', async () => {
@@ -439,4 +451,30 @@ test('missed words come back later in the round, at most twice, and only first a
   assert.equal(answer('typo'), 'a');
   assert.equal(round.results.length, round.words.length);
   assert.deepEqual(summarize(round.results), { correct: 4, typo: 0, wrong: 1 });
+});
+
+test('a clue tells apart words that share a question, and a word hint is kept and shown', async () => {
+  const { clue } = await import('./trainer.js');
+  const deck = validateDeck({ fromLang: 'nl', toLang: 'en', items: [
+    { id: 'perform', prompt: 'spelen / ten gehore brengen', answer: 'to perform / perform' },
+    { id: 'play', prompt: 'spelen / optreden', answer: 'to play / play' },
+    { id: 'show', prompt: 'optreden', answer: 'show' },
+    { id: 'hard', prompt: 'moeilijk', answer: 'hard' },
+    { id: 'difficult', prompt: 'moeilijk', answer: 'difficult / hard' },
+    { id: 'loud', prompt: 'hard / luid', answer: 'loud', hint: 'van geluid' },
+    { id: 'alone', prompt: 'alleen', answer: 'alone', hint: '  ' }
+  ] });
+  const item = id => deck.items.find(w => w.id === id);
+  assert.match(clue(deck, item('perform'), false), /„pe”/);
+  assert.match(clue(deck, item('play'), false), /„pl”/);
+  assert.match(clue(deck, item('show'), false), /„s”/);
+  // "hard" is a good answer for both, so there is nothing to tell apart.
+  assert.equal(clue(deck, item('hard'), false), '');
+  assert.equal(clue(deck, item('loud'), false), 'van geluid');
+  assert.equal(clue(deck, item('alone'), false), '');
+  assert.ok(!('hint' in item('alone')));
+  // English to Dutch: "hard" is asked once as a word and once as moeilijk/hard.
+  assert.equal(clue(deck, item('hard'), true), '');
+  assert.equal(clue(deck, item('perform'), true), '');
+  assert.equal(clue({ ...deck, type: 'grammar' }, item('perform'), false), '');
 });

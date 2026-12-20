@@ -1,7 +1,7 @@
 // Increment this release for every change to the shell, index or bundled decks.
 const SCOPE = self.registration.scope;
 const PREFIX = 'taaltrainer:' + SCOPE + ':';
-const CACHE_NAME = PREFIX + 'v13';
+const CACHE_NAME = PREFIX + 'v14';
 const SHELL = ['./', './index.html', './app.js', './trainer.js', './data.js',
   './manifest.json', './icons.svg', './logo.svg', './landscape.svg'];
 const INDEX = new URL('./decks.json', SCOPE).href;
@@ -57,18 +57,24 @@ self.addEventListener('message', event => {
   })());
 });
 
+// Online, the app always loads its newest files, so a fix or a lesson link works on the first visit.
+// The cached copy is used offline, on a server error, or when the network takes too long.
+const TIMEOUT = 4000;
+
 self.addEventListener('fetch', event => {
   const request = event.request;
   if (request.method !== 'GET' || !request.url.startsWith(SCOPE)) return;
   event.respondWith((async () => {
     const cache = await caches.open(CACHE_NAME);
-    const cached = await cache.match(request, { ignoreSearch: true });
-    if (cached) return cached;
-    try {
-      return await fetch(request);
-    } catch (error) {
-      if (request.mode === 'navigate') return cache.match(new URL('./index.html', SCOPE).href);
-      throw error;
-    }
+    const cached = await cache.match(request, { ignoreSearch: true }) ||
+      (request.mode === 'navigate' ? await cache.match(new URL('./index.html', SCOPE).href) : undefined);
+    const network = fetch(request, { cache: 'no-cache' }).then(response => {
+      if (!response.ok && cached) throw new Error('Server error');
+      return response;
+    });
+    if (!cached) return network;
+    let timer;
+    const slow = new Promise(resolve => { timer = setTimeout(() => resolve(cached), TIMEOUT); });
+    return Promise.race([network.catch(() => cached), slow]).finally(() => clearTimeout(timer));
   })());
 });
