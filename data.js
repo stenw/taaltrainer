@@ -83,7 +83,9 @@ export function validateDeck(data, title = 'Mijn lijst', defaultLang = 'de') {
     const id = identifier(row.id, `item-${i + 1}`);
     if (ids.has(id)) throw new Error(`Dubbele woordcode op rij ${i + 1}.`);
     ids.add(id);
-    return { id, prompt, answer, category: field(row.category) || 'Algemeen' };
+    const item = { id, prompt, answer, category: field(row.category) || 'Algemeen' };
+    if (field(row.hint)) item.hint = field(row.hint);
+    return item;
   });
   const fromLang = language(data.fromLang ?? 'nl').toLowerCase();
   const toLang = language(data.toLang ?? defaultLang).toLowerCase();

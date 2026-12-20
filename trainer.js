@@ -95,6 +95,29 @@ export function evaluate(input, text, lang, strict = false) {
   return 'wrong';
 }
 
+// When another word in the list has the same question, tells which answer is meant: the word's own
+// hint (only when asked from the prompt side), or else the shortest start that tells the answers apart.
+export function clue(deck, word, reverse) {
+  if (deck.type === 'grammar') return '';
+  if (!reverse && word.hint) return word.hint;
+  const { question, answer } = sides(deck, word, reverse);
+  const asked = new Set(alternatives(question.text, question.lang));
+  const others = deck.items.filter(other => other !== word &&
+    alternatives(sides(deck, other, reverse).question.text, question.lang).some(text => asked.has(text)));
+  if (!others.length) return '';
+  const mine = alternatives(answer.text, answer.lang);
+  const theirs = others.flatMap(other => alternatives(sides(deck, other, reverse).answer.text, answer.lang));
+  if (mine.some(text => theirs.includes(text))) return '';
+  const target = withoutHint(answer.text.split('/').map(s => s.trim()).sort((a, b) => a.length - b.length)[0], answer.lang);
+  const plain = normalize(target, answer.lang);
+  for (let n = 1; n <= plain.length; n++) {
+    if (!theirs.some(text => text.startsWith(plain.slice(0, n)))) {
+      return `Dit woord heeft in deze lijst meer vertalingen. Hier begint het antwoord met „${plain.slice(0, n)}”.`;
+    }
+  }
+  return 'Dit woord heeft in deze lijst meer vertalingen.';
+}
+
 export function makeRound(words, limit, stateFor, now = Date.now(), random = Math.random) {
   // Prefer due cards, then weaker boxes. A short category is never padded with duplicates.
   const cards = words.map(word => {

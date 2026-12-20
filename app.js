@@ -1,4 +1,4 @@
-import { LANGUAGES, languageName, dailyTotals, goalStreak, dayKey, sides, listening, withoutHint, evaluate, readState, record, makeRound, requeue, summarize, statistics } from './trainer.js';
+import { LANGUAGES, languageName, clue, dailyTotals, goalStreak, dayKey, sides, listening, withoutHint, evaluate, readState, record, makeRound, requeue, summarize, statistics } from './trainer.js';
 import { PROGRESS, CUSTOM, COVER_LIMIT, LINK_PREFIX, lessonLink, readLessonLink, newId, validateProgress, validateDeck, parseDeck, parseTable, saveDeck } from './data.js';
 
 const el = id => document.getElementById(id);
@@ -215,6 +215,9 @@ function nextWord(focus = true) {
   const { question, answer } = current;
   text('card-category', repeat ? `${word.category} · nog een keer` : word.category);
   text('prompt-word', displayText(question.text));
+  // A clue would give away the spelling of a word the learner has to hear.
+  text('prompt-clue', listen() ? '' : clue(deck, word, reverse));
+  show('prompt-clue', el('prompt-clue').textContent);
   el('prompt-word').lang = question.lang;
   el('answer').lang = answer.lang;
   const input = el('answer-input');
@@ -550,13 +553,13 @@ function renderLibrary() {
 function addRow(word = {}) {
   const row = element('div', 'word-editor');
   row.dataset.id = word.id || newId('word');
-  for (const [key, name] of [['prompt', 'Woord'], ['answer', 'Vertaling'], ['category', 'Categorie']]) {
+  for (const [key, name] of [['prompt', 'Woord'], ['answer', 'Vertaling'], ['category', 'Categorie'], ['hint', 'Hint']]) {
     const label = element('label');
     const input = element('input');
     input.type = 'text';
     input.name = key;
-    input.required = key !== 'category';
-    input.placeholder = input.required ? name : 'Algemeen';
+    input.required = ['prompt', 'answer'].includes(key);
+    input.placeholder = { category: 'Algemeen', hint: 'Optioneel' }[key] || name;
     input.value = word[key] || '';
     label.append(element('span', '', name), input);
     row.append(label);
