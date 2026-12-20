@@ -156,6 +156,13 @@
     .tile .actions button { font-size:.885rem }
     .tile .bare { min-width:42px }
     .fields { display:grid; grid-template-columns:2fr 1fr 1fr; gap:12px }
+    .cover { width:64px; height:84px; object-fit:cover; border-radius:8px; border:1px solid var(--line); background:white; flex:none }
+    .tile-info { display:flex; gap:16px; align-items:center }
+    .tile-info > div { min-width:0 }
+    .hero .cover { position:absolute; right:32px; top:50%; transform:translateY(-50%); width:84px; height:110px; box-shadow:0 6px 18px #142e5133 }
+    .cover-field { display:flex; gap:16px; align-items:center }
+    .cover-field .stack { flex:1; gap:10px }
+    .cover-field .cover { width:84px; height:110px }
     .word-editor { display:grid; grid-template-columns:1fr 1fr .8fr 46px; gap:10px; align-items:end }
     .word-editor:not(:first-child) label span { position:absolute; overflow:hidden; width:1px; height:1px; clip-path:inset(50%) }
     .word-editor input { margin-top:4px }
@@ -202,6 +209,7 @@
       .hero { min-height:119px; padding:17px 20px; margin-bottom:13px; border-radius:16px; background-size:auto 100% }
       .hero::before { background:linear-gradient(90deg,#e1f2ff 32%,#e1f2ffcd 45%,transparent 73%) }
       .title-line { max-width:72%; margin:4px 0 6px; gap:7px }
+      .hero .cover { right:16px; width:56px; height:74px }
       .title-line h1 { font-size:1.43rem }
       .overline { font-size:.65rem }
       .langs { font-size:.835rem }
@@ -283,6 +291,7 @@
         <select id="deck-select" aria-label="Woordenlijst kiezen"></select>
       </div>
       <div id="deck-info" class="langs"></div>
+      <img id="deck-cover" class="cover" alt="" hidden>
     </div>
     <p id="loading" role="status">Woordenlijsten laden…</p>
     <section id="practice" class="workspace" aria-label="Oefenen" hidden>
@@ -393,7 +402,7 @@
       <div id="lists" class="stack"></div>
       <div class="panel tools">
         <h2>Een lijst importeren</h2>
-        <p class="small">Kies een JSON- of CSV-bestand. Zet in een CSV het woord en de vertaling naast elkaar, eventueel met de categorie als eerste kolom. Gebruik een komma of puntkomma als scheidingsteken. Controleer de taal en de woorden voordat je opslaat.</p>
+        <p class="small">Kies een JSON- of CSV-bestand. Zet in een CSV het woord en de vertaling naast elkaar, eventueel met de categorie als eerste kolom. Gebruik een komma of puntkomma als scheidingsteken. Controleer de taal en de woorden voordat je opslaat. Een lesbestand met een boeknaam en omslag importeer je op dezelfde manier. Bewaar je lesbestanden op je eigen computer.</p>
       </div>
       <form class="panel tools stack" id="paste-form">
         <h2>Woorden plakken</h2>
@@ -415,6 +424,17 @@
           <label>Naam van de lijst<input id="list-title" required maxlength="160" placeholder="Bijv. Op reis"></label>
           <label>Brontaal<select id="source"></select></label>
           <label>Doeltaal<select id="target"></select></label>
+        </div>
+        <div class="cover-field">
+          <img id="cover-preview" class="cover" alt="Omslag van de lijst" hidden>
+          <div class="stack">
+            <label>Boek of methode (optioneel)<input id="list-book" maxlength="120" placeholder="Bijv. New Interface VWO 1"></label>
+            <div class="actions">
+              <button type="button" id="cover-btn"><svg class="icon" aria-hidden="true"><use href="./icons.svg#upload"/></svg> Omslag kiezen</button>
+              <button type="button" id="cover-remove" class="bare danger" hidden><svg class="icon" aria-hidden="true"><use href="./icons.svg#delete"/></svg> Omslag verwijderen</button>
+              <input type="file" id="cover-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+            </div>
+          </div>
         </div>
         <p class="small">Scheid meerdere goede antwoorden met een schuine streep (/). Je eigen lijsten blijven in deze browser.</p>
         <div id="rows" class="stack"></div>

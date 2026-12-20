@@ -38,9 +38,52 @@ Op reis;de trein;der Zug
 Op reis;de sleutel;der Schlüssel
 ```
 
-Je kunt ook een JSON-lijst met `prompt` en `answer` importeren. Zie [hotel-de.json](decks/hotel-de.json) voor het volledige formaat met taalgegevens, categorieën en vaste codes.
+Je kunt ook een JSON-lijst met `prompt` en `answer` importeren. Zie [hotel-de.json](decks/hotel-de.json) voor het volledige formaat met taalgegevens, categorieën en vaste codes, en [Lesbestanden](#lesbestanden) voor lessen met een boeknaam en omslag.
 
 Download elke eigen lijst via **Woordenlijsten** en exporteer de scores apart via **Voortgang**. Zet op een nieuw apparaat eerst de JSON-lijsten en daarna de scores terug. Bewaar de codes van lijsten en woorden. Een import van een lijst die al bestaat maakt een aparte kopie. Verwijder je de browsergegevens, dan verdwijnen ook de lokaal opgeslagen lijsten en voortgang.
+
+## Lesbestanden
+
+Een lesbestand is een gewone JSON-lijst met een paar extra velden: de naam van het boek en een omslagafbeelding. Zo kun je de woorden van een lesboek, zoals *New Interface*, als losse bestanden op je eigen computer of in je eigen cloudmap bewaren. Ze staan dan niet in deze repository en niet op GitHub. Je zet ze in de app met **Importeren** onder **Woordenlijsten**.
+
+De makkelijkste manier om een lesbestand te maken:
+
+1. Plak de woorden van een unit met **Woorden plakken** of maak een **Nieuwe lijst**.
+2. Vul bij het bewerken **Boek of methode** in en kies een **Omslag**, bijvoorbeeld een foto van de voorkant van het boek of de openingspagina van de unit. De app verkleint de afbeelding zelf.
+3. Sla de lijst op en download hem met de downloadknop. Het gedownloade bestand is je lesbestand.
+
+Maak je een lesbestand zelf, houd dan deze opbouw aan:
+
+```json
+{
+  "id": "ni-vwo1-unit-1",
+  "title": "Unit 1",
+  "book": "New Interface VWO 1",
+  "cover": "data:image/jpeg;base64,/9j/4AAQSkZJRg...",
+  "fromLang": "nl",
+  "toLang": "en",
+  "speechLang": "en-GB",
+  "items": [
+    { "id": "u1-a-001", "category": "Unit 1 · Words A", "prompt": "de school", "answer": "the school" },
+    { "id": "u1-a-002", "category": "Unit 1 · Words A", "prompt": "het huiswerk", "answer": "the homework / homework" }
+  ]
+}
+```
+
+| Veld | Verplicht | Uitleg |
+| --- | --- | --- |
+| `id` | aanbevolen | Vaste code van de les. Gebruik kleine letters, cijfers en streepjes, zonder dubbele punt. Houd hem gelijk, dan passen je geëxporteerde scores er weer bij. |
+| `title` | ja | Naam van de les, bijvoorbeeld *Unit 1*. |
+| `book` | nee | Naam van het boek of de methode. De app toont hem bij de lijst. |
+| `cover` | nee | Omslagafbeelding als data-URL: `data:image/jpeg;base64,` gevolgd door de afbeelding in base64. PNG, JPEG, WebP en GIF zijn toegestaan, tot ongeveer 300 kB. Een link naar een website werkt niet, zodat de les ook offline en privé blijft. |
+| `fromLang`, `toLang` | ja | Taalcodes, bijvoorbeeld `nl` en `en`. |
+| `speechLang` | nee | Stem voor uitspraak, bijvoorbeeld `en-GB` of `en-US`. |
+| `hint` | nee | Korte tip die onder elke vraag staat. |
+| `items` | ja | De woorden. Elk woord heeft een `prompt` (Nederlands) en een `answer` (vreemde taal). |
+| `items[].id` | aanbevolen | Vaste code per woord, uniek binnen de les. Hieraan hangen je scores. |
+| `items[].category` | nee | Onderdeel van de les, bijvoorbeeld *Unit 1 · Words A*. Je kunt in de app per categorie oefenen. |
+
+Gebruik `/` tussen gelijkwaardige antwoorden. Noem een bestand naar boek en les, bijvoorbeeld `ni-vwo1-unit-1.json`. Een import van een les die al in de app staat maakt een aparte kopie. Wil je een les aanvullen, bewerk dan de lijst in de app en download hem opnieuw.
 
 ## Controleren en publiceren
 

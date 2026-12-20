@@ -372,3 +372,21 @@ test('bundled themed lists line up across languages', () => {
   assert.deepEqual(cards(food[0]), cards(food[1]));
   assert.deepEqual(cards(food[0]), cards(food[2]));
 });
+
+test('lesson files keep an optional book name and an embedded cover picture', () => {
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const lesson = parseDeck(JSON.stringify({
+    title: 'Unit 1', book: ' New Interface VWO 1 ', cover: png, fromLang: 'nl', toLang: 'en',
+    items: [{ id: 'u1-1', category: 'Unit 1 · A', prompt: 'de school', answer: 'the school' }]
+  }), 'unit-1.json');
+  assert.equal(lesson.book, 'New Interface VWO 1');
+  assert.equal(lesson.cover, png);
+  const saved = saveDeck([], lesson, null, []);
+  assert.equal(saved[0].cover, png);
+  assert.deepEqual(validateDeck({ ...lesson, book: '', cover: '' }), validateDeck({ ...lesson, book: undefined, cover: undefined }));
+  assert.ok(!('cover' in validateDeck({ items: lesson.items })));
+  for (const cover of ['https://example.com/a.png', 'data:image/svg+xml;base64,PHN2Zz4=', 'data:image/png;base64,<b>',
+    'data:image/png;base64,' + 'A'.repeat(400_000), 42]) {
+    assert.throws(() => validateDeck({ ...lesson, cover }), /omslag/i);
+  }
+});
