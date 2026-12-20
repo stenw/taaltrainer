@@ -1,5 +1,5 @@
 import { LANGUAGES, languageName, sides, withoutHint, evaluate, readState, record, makeRound, summarize, statistics } from './trainer.js';
-import { PROGRESS, CUSTOM, newId, validateProgress, validateDeck, parseDeck, saveDeck } from './data.js';
+import { PROGRESS, CUSTOM, newId, validateProgress, validateDeck, parseDeck, parseTable, saveDeck } from './data.js';
 
 const el = id => document.getElementById(id);
 const all = selector => Array.from(document.querySelectorAll(selector));
@@ -356,6 +356,7 @@ function action(caption, handler, symbol = '', style = '', aria = '') {
 }
 
 function renderLibrary() {
+  renderPasteForm();
   const target = el('lists');
   target.replaceChildren();
   for (const list of decks()) {
@@ -363,7 +364,8 @@ function renderLibrary() {
     const tile = element('article', 'tile panel');
     const info = element('div');
     const pair = element('div', 'langs');
-    pair.append(lang(list.fromLang), '→', lang(list.toLang));
+    if (list.type === 'grammar') pair.append(lang(list.toLang), '· Grammatica');
+    else pair.append(lang(list.fromLang), '→', lang(list.toLang));
     info.append(pair, element('h2', '', deckTitle(list)),
       element('p', 'small', `${wordsLabel(list.items.length)} · ${local ? 'Eigen lijst' : 'Standaardlijst'}`));
     const buttons = element('div', 'actions');
@@ -490,6 +492,47 @@ el('edit-form').onsubmit = async event => {
   } catch (error) {
     text('edit-error', error.message);
     show('edit-error', true);
+  }
+};
+
+function renderPasteForm() {
+  const lists = custom.filter(list => list.type !== 'grammar');
+  const chosen = el('paste-into').value;
+  el('paste-into').replaceChildren(new Option('Nieuwe lijst', ''), ...lists.map(list => new Option(deckTitle(list), list.id)));
+  el('paste-into').value = lists.some(list => list.id === chosen) ? chosen : '';
+  const language = el('paste-lang').value || 'en';
+  el('paste-lang').replaceChildren(...Object.keys(LANGUAGES).filter(code => code !== 'nl').map(code => new Option(languageName(code), code)));
+  el('paste-lang').value = language;
+  updatePasteLanguage();
+}
+
+function updatePasteLanguage() {
+  const target = custom.find(list => list.id === el('paste-into').value);
+  if (target) el('paste-lang').value = target.toLang;
+  el('paste-lang').disabled = Boolean(target);
+}
+
+el('paste-into').onchange = updatePasteLanguage;
+el('paste-form').onsubmit = event => {
+  event.preventDefault();
+  try {
+    const target = custom.find(list => list.id === el('paste-into').value);
+    const pasted = parseTable(el('paste-text').value, {
+      title: el('paste-category').value.trim() || 'Mijn lijst',
+      fromLang: target?.fromLang || 'nl',
+      toLang: target?.toLang || el('paste-lang').value,
+      category: el('paste-category').value,
+      swap: el('paste-swap').checked
+    });
+    const words = pasted.items.map(word => ({ ...word, id: newId('word') }));
+    if (target) {
+      openEditor(target, 'edit');
+      words.forEach(addRow);
+      draft.dirty = true;
+    } else openEditor({ ...pasted, items: words }, 'import');
+    el('paste-text').value = '';
+  } catch (error) {
+    message(error.message);
   }
 };
 

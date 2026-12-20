@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { evaluate, sides, withoutHint, readState, record, statistics, makeRound, summarize } from './trainer.js';
-import { validateDeck, parseDeck, validateProgress, saveDeck, PROGRESS, CUSTOM } from './data.js';
+import { validateDeck, parseDeck, parseTable, validateProgress, saveDeck, PROGRESS, CUSTOM } from './data.js';
 
 const file = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const index = JSON.parse(file('decks.json'));
@@ -331,4 +331,20 @@ test('grammar answers are graded strictly', () => {
   assert.equal(evaluate('nous finissons', 'nous finissons / finissons', 'fr', true), 'correct');
   assert.equal(evaluate("she's lived", "has lived / 's lived", 'en', true), 'wrong');
   assert.equal(evaluate("'ve never been", "have never been / 've never been", 'en', true), 'correct');
+});
+
+test('pasted word tables from documents, spreadsheets and plain text', () => {
+  const options = { fromLang: 'nl', toLang: 'en', category: 'Unit 1' };
+  const tabbed = parseTable('the dog\tde hond\r\nYes, please\tJa, graag\n\n', { ...options, swap: true });
+  assert.deepEqual(tabbed.items.map(w => [w.category, w.prompt, w.answer]),
+    [['Unit 1', 'de hond', 'the dog'], ['Unit 1', 'Ja, graag', 'Yes, please']]);
+  assert.equal(tabbed.toLang, 'en');
+  const equals = parseTable('de kat = the cat\nwelbekend = well-known', options);
+  assert.deepEqual(equals.items.map(w => w.answer), ['the cat', 'well-known']);
+  const dashes = parseTable('de kat - the cat\nhet huis – the house', options);
+  assert.deepEqual(dashes.items.map(w => w.answer), ['the cat', 'the house']);
+  const grouped = parseTable('Unit 2;de school;the school', options);
+  assert.equal(grouped.items[0].category, 'Unit 2');
+  assert.equal(parseTable('a,b', { toLang: 'en' }).items[0].category, 'Algemeen');
+  assert.throws(() => parseTable('de kat = the cat\nzomaar een regel', options), /rij 2/);
 });

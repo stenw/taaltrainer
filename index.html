@@ -29,6 +29,9 @@
     button:hover { color:var(--blue); background:#f3f7ff }
     button:disabled { opacity:.55; cursor:default }
     input,select { display:block; width:100%; min-height:46px; padding:10px 12px }
+    textarea { display:block; width:100%; margin-top:7px; padding:10px 12px; font:inherit; font-size:1rem; font-weight:400; border:1px solid #cdd9e7; border-radius:11px; resize:vertical }
+    .check { display:flex; align-items:center; gap:10px; font-weight:500 }
+    .check input { width:auto; min-height:0; margin:0 }
     input::placeholder { color:#718199 }
     input:focus,select:focus { outline:0; border-color:var(--blue); box-shadow:0 0 0 3px #dceaff }
     :focus-visible { outline:3px solid #82aafb; outline-offset:3px }
@@ -381,6 +384,18 @@
         <h2>Een lijst importeren</h2>
         <p class="small">Kies een JSON- of CSV-bestand. Zet in een CSV het woord en de vertaling naast elkaar, eventueel met de categorie als eerste kolom. Gebruik een komma of puntkomma als scheidingsteken. Controleer de taal en de woorden voordat je opslaat.</p>
       </div>
+      <form class="panel tools stack" id="paste-form">
+        <h2>Woorden plakken</h2>
+        <p class="small">Handig voor de woordenlijst van een hoofdstuk uit je lesboek. Kopieer de tabel uit een document, pdf, spreadsheet of webpagina, of typ één woord per regel, zoals <code>de hond = the dog</code>. Kies een bestaande lijst om een nieuw hoofdstuk toe te voegen. Je eigen lijsten blijven in deze browser.</p>
+        <label>Woorden<textarea id="paste-text" rows="7" required placeholder="de hond&#9;the dog&#10;de kat&#9;the cat"></textarea></label>
+        <div class="fields">
+          <label>Toevoegen aan<select id="paste-into"></select></label>
+          <label>Taal<select id="paste-lang"></select></label>
+          <label>Hoofdstuk of categorie<input id="paste-category" maxlength="80" placeholder="Bijv. Unit 1"></label>
+        </div>
+        <label class="check"><input type="checkbox" id="paste-swap"> De vreemde taal staat in de eerste kolom</label>
+        <div class="actions"><button type="submit" class="primary">Controleren en opslaan <svg class="icon" aria-hidden="true"><use href="./icons.svg#tick"/></svg></button></div>
+      </form>
     </section>
     <section id="editor" hidden>
       <div class="between heading"><h1 id="editor-title"></h1></div>

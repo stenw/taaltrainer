@@ -26,6 +26,8 @@ Voor offline oefenen laad je de app eerst met verbinding. Wacht tot **Offline be
 
 Maak een eigen lijst of bewerk een kopie van een standaardlijst. Gebruik `/` tussen gelijkwaardige antwoorden. Bij import kun je de talen en woorden controleren voordat je opslaat.
 
+Voor de woorden van een hoofdstuk uit je lesboek gebruik je **Woorden plakken** onderaan **Woordenlijsten**. Kopieer de tabel uit een document, pdf, spreadsheet of webpagina en plak hem in het vak. Regels als `de hond = the dog` of `de hond - the dog` werken ook. Vul het hoofdstuk in als categorie, bijvoorbeeld *Unit 1*, en kies bij **Toevoegen aan** je bestaande lijst om er een nieuw hoofdstuk aan toe te voegen. Zet het vinkje aan als de vreemde taal in de eerste kolom staat.
+
 CSV ondersteunt komma's en puntkomma's met twee kolommen (woord en vertaling) of drie kolommen (categorie, woord en vertaling). Een voorbeeld met een kopregel staat hieronder.
 
 ```csv
