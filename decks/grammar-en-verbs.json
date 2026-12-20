@@ -5,7 +5,7 @@
   "fromLang": "en",
   "toLang": "en",
   "speechLang": "en-GB",
-  "hint": "Typ alleen wat op de streepjes hoort. Bij twee streepjes typ je beide woorden achter elkaar. Je mag 've en 's gebruiken.",
+  "hint": "Typ alleen wat op de streepjes hoort. Je mag 've en 's gebruiken.",
   "items": [
     { "id": "be-past", "category": "Onregelmatig: past simple", "prompt": "be (zijn) · past simple", "answer": "was / were" },
     { "id": "be-participle", "category": "Onregelmatig: past participle", "prompt": "be (zijn) · past participle", "answer": "been" },
@@ -134,8 +134,8 @@
     { "id": "tense-look-someone-the-window-open", "category": "Past simple of present perfect", "prompt": "Look! Someone ___ the window. (open)", "answer": "has opened / 's opened" },
     { "id": "tense-yes-i-the-match-on-tv-last-night-wat", "category": "Past simple of present perfect", "prompt": "Yes, I ___ the match on TV last night. (watch)", "answer": "watched" },
     { "id": "tense-we-this-car-for-five-years-have", "category": "Past simple of present perfect", "prompt": "We ___ this car for five years. (have)", "answer": "have had / 've had" },
-    { "id": "tense-you-ever-snails-eat", "category": "Past simple of present perfect", "prompt": "___ you ever ___ snails? (eat)", "answer": "have eaten" },
-    { "id": "tense-when-you-to-amsterdam-move", "category": "Past simple of present perfect", "prompt": "When ___ you ___ to Amsterdam? (move)", "answer": "did move" },
+    { "id": "tense-have-you-ever-snails-eat", "category": "Past simple of present perfect", "prompt": "Have you ever ___ snails? (eat)", "answer": "eaten" },
+    { "id": "tense-when-you-move-to-amsterdam-do", "category": "Past simple of present perfect", "prompt": "When ___ you move to Amsterdam? (do)", "answer": "did" },
     { "id": "tense-i-to-my-grandmother-on-sunday-talk", "category": "Past simple of present perfect", "prompt": "I ___ to my grandmother on Sunday. (talk)", "answer": "talked" }
   ]
 }

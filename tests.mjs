@@ -318,6 +318,7 @@ test('grammar lists keep their type and every answer is accepted', () => {
       for (const part of w.answer.split('/')) assert.equal(evaluate(part, w.answer, deck.toLang, true), 'correct', w.id);
     }
   }
+  for (const w of grammar.flatMap(d => d.items)) assert.ok((w.prompt.match(/___/g) || []).length <= 1, w.id);
   assert.equal(de.type, 'words');
   assert.equal(validateDeck({ items: [{ prompt: 'a', answer: 'b' }], type: 'other' }).type, 'words');
 });
