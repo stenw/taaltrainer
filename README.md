@@ -85,6 +85,7 @@ Maak je een lesbestand zelf, houd dan deze opbouw aan:
 | `items` | ja | De woorden. Elk woord heeft een `prompt` (Nederlands) en een `answer` (vreemde taal). |
 | `items[].id` | aanbevolen | Vaste code per woord, uniek binnen de les. Hieraan hangen je scores. |
 | `items[].category` | nee | Onderdeel van de les, bijvoorbeeld *Unit 1 · Words A*. Je kunt in de app per categorie oefenen. |
+| `items[].hint` | nee | Hint bij één woord, bijvoorbeeld *niet: to play*. Staat onder het woord als je vanuit het Nederlands oefent. Hebben twee woorden in de lijst dezelfde vraag, dan toont de app zelf met welke letters het bedoelde antwoord begint. |
 
 ### Een les op een iPad of telefoon zetten
 

@@ -452,3 +452,29 @@ test('missed words come back later in the round, at most twice, and only first a
   assert.equal(round.results.length, round.words.length);
   assert.deepEqual(summarize(round.results), { correct: 4, typo: 0, wrong: 1 });
 });
+
+test('a clue tells apart words that share a question, and a word hint is kept and shown', async () => {
+  const { clue } = await import('./trainer.js');
+  const deck = validateDeck({ fromLang: 'nl', toLang: 'en', items: [
+    { id: 'perform', prompt: 'spelen / ten gehore brengen', answer: 'to perform / perform' },
+    { id: 'play', prompt: 'spelen / optreden', answer: 'to play / play' },
+    { id: 'show', prompt: 'optreden', answer: 'show' },
+    { id: 'hard', prompt: 'moeilijk', answer: 'hard' },
+    { id: 'difficult', prompt: 'moeilijk', answer: 'difficult / hard' },
+    { id: 'loud', prompt: 'hard / luid', answer: 'loud', hint: 'van geluid' },
+    { id: 'alone', prompt: 'alleen', answer: 'alone', hint: '  ' }
+  ] });
+  const item = id => deck.items.find(w => w.id === id);
+  assert.match(clue(deck, item('perform'), false), /„pe”/);
+  assert.match(clue(deck, item('play'), false), /„pl”/);
+  assert.match(clue(deck, item('show'), false), /„s”/);
+  // "hard" is a good answer for both, so there is nothing to tell apart.
+  assert.equal(clue(deck, item('hard'), false), '');
+  assert.equal(clue(deck, item('loud'), false), 'van geluid');
+  assert.equal(clue(deck, item('alone'), false), '');
+  assert.ok(!('hint' in item('alone')));
+  // English to Dutch: "hard" is asked once as a word and once as moeilijk/hard.
+  assert.equal(clue(deck, item('hard'), true), '');
+  assert.equal(clue(deck, item('perform'), true), '');
+  assert.equal(clue({ ...deck, type: 'grammar' }, item('perform'), false), '');
+});
