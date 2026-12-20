@@ -73,22 +73,45 @@ function csvRows(text, delimiter) {
   return rows;
 }
 
-export function parseDeck(text, fileName, defaultLang = 'de') {
-  const title = fileName.replace(/\.(csv|json)$/i, '');
-  text = text.replace(/^\uFEFF/, '').trim();
-  if (!/\.csv$/i.test(fileName)) return validateDeck(JSON.parse(text), title, defaultLang);
-  text = text.replace(/\r\n?/g, '\n');
+// Without a comma, semicolon or tab, a pasted line may use " = " or a dash between the two sides.
+const SEPARATORS = [' = ', ' – ', ' — ', ' - '];
+
+function tableRows(text) {
   const first = text.split('\n')[0].replace(/"(?:[^"]|"")*"/g, '');
-  const rows = csvRows(text, first.split(';').length > first.split(',').length ? ';' : ',');
+  if (first.includes('\t')) return csvRows(text, '\t');
+  const commas = first.split(',').length, semicolons = first.split(';').length;
+  if (commas > 1 || semicolons > 1) return csvRows(text, semicolons > commas ? ';' : ',');
+  return text.split('\n').filter(line => line.trim()).map(line => {
+    const separator = SEPARATORS.find(s => line.includes(s));
+    if (!separator) return [line.trim()];
+    const at = line.indexOf(separator);
+    return [line.slice(0, at).trim(), line.slice(at + separator.length).trim()];
+  });
+}
+
+// Reads a table of words: from a CSV file, or pasted from a spreadsheet, document or web page.
+// With swap, the foreign word is in the first column. A given category replaces a missing one.
+export function parseTable(text, { title = 'Mijn lijst', fromLang = 'nl', toLang = 'de', category = '', swap = false } = {}) {
+  text = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
+  const rows = tableRows(text);
   const header = rows[0]?.map(s => s.toLowerCase()) || [];
   if ((header.includes('prompt') && header.includes('answer')) ||
       (header.includes('woord') && header.includes('vertaling'))) rows.shift();
   const items = rows.map((row, i) => {
-    if (row.length !== 2 && row.length !== 3) throw new Error(`Verwacht twee of drie kolommen op rij ${i + 1}.`);
-    const [category, prompt, answer] = row.length === 2 ? ['Algemeen', ...row] : row;
-    return { id: `row-${i + 1}`, category, prompt, answer };
+    if (row.length !== 2 && row.length !== 3) {
+      throw new Error(`Verwacht twee of drie kolommen op rij ${i + 1}: ${row.join(' | ').slice(0, 60)}`);
+    }
+    const [group, first, second] = row.length === 2 ? ['', ...row] : row;
+    const [prompt, answer] = swap ? [second, first] : [first, second];
+    return { id: `row-${i + 1}`, category: group || category.trim() || 'Algemeen', prompt, answer };
   });
-  return validateDeck({ title, items, toLang: defaultLang });
+  return validateDeck({ title, items, fromLang, toLang });
+}
+
+export function parseDeck(text, fileName, defaultLang = 'de') {
+  const title = fileName.replace(/\.(csv|json)$/i, '');
+  if (!/\.csv$/i.test(fileName)) return validateDeck(JSON.parse(text.replace(/^\uFEFF/, '').trim()), title, defaultLang);
+  return parseTable(text, { title, toLang: defaultLang });
 }
 
 function validState(state) {
