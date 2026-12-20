@@ -1,4 +1,4 @@
-import { LANGUAGES, languageName, dailyTotals, goalStreak, dayKey, sides, withoutHint, evaluate, readState, record, makeRound, summarize, statistics } from './trainer.js';
+import { LANGUAGES, languageName, dailyTotals, goalStreak, dayKey, sides, withoutHint, evaluate, readState, record, makeRound, requeue, summarize, statistics } from './trainer.js';
 import { PROGRESS, CUSTOM, COVER_LIMIT, LINK_PREFIX, lessonLink, readLessonLink, newId, validateProgress, validateDeck, parseDeck, parseTable, saveDeck } from './data.js';
 
 const el = id => document.getElementById(id);
@@ -148,8 +148,11 @@ function startRound(selection) {
   const pool = selection || filtered();
   round = makeRound(pool, selection ? pool.length : limit, stateFor);
   const short = pool.length < limit;
-  show('short-list', short || selection);
+  const now = Date.now();
+  const nothingDue = !selection && pool.length > 0 && pool.every(w => stateFor(w).nextDue > now);
+  show('short-list', short || selection || nothingDue);
   text('short-list', selection ? `Herhaling van ${wordsLabel(pool.length)}.` :
+    nothingDue ? 'Er is nu niets aan de beurt. Je oefent woorden die je al kent; ze schuiven daardoor niet verder op.' :
     `Deze selectie bevat ${wordsLabel(pool.length)}. Je oefent elk woord één keer.`);
   all('[data-limit]').forEach(b => b.setAttribute('aria-pressed', Number(b.dataset.limit) === limit));
   all('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === mode));
@@ -190,9 +193,10 @@ function nextWord(focus = true) {
     renderSummary();
     return;
   }
-  current = { word, ...sides(deck, word, reverse), graded: false, revealed: false };
+  const repeat = round.results.some(r => r.word === word);
+  current = { word, ...sides(deck, word, reverse), graded: false, revealed: false, repeat };
   const { question, answer } = current;
-  text('card-category', word.category);
+  text('card-category', repeat ? `${word.category} · nog een keer` : word.category);
   text('prompt-word', displayText(question.text));
   el('prompt-word').lang = question.lang;
   el('answer').lang = answer.lang;
@@ -230,9 +234,13 @@ function reveal(grade, input = '') {
 function gradeWord(grade, input = '') {
   if (!current || current.graded) return;
   current.graded = true;
-  record(progress, deck.id, current.word.id, reverse, grade);
-  persist(PROGRESS, progress);
+  // Only the first answer in a round moves the word between boxes.
+  if (!current.repeat) {
+    record(progress, deck.id, current.word.id, reverse, grade);
+    persist(PROGRESS, progress);
+  }
   round.results.push({ ...current, grade, input });
+  if (grade !== 'correct') requeue(round, current.word);
   counts();
   if (current.revealed) nextWord();
   else reveal(grade, input);
@@ -267,13 +275,14 @@ function entry(target, question, answer, note, input) {
 }
 
 function renderSummary() {
-  const total = summarize(round.results);
-  text('result-line', total.correct === round.results.length ? 'Alles goed!' :
-    total.correct + ' van de ' + round.results.length + ' goed.');
+  const first = round.results.filter(r => !r.repeat);
+  const total = summarize(first);
+  text('result-line', total.correct === first.length ? 'Alles goed!' :
+    total.correct + ' van de ' + first.length + ' goed.');
   metrics('scores', [[total.correct, 'Goed'], [total.typo, 'Spelfout'], [total.wrong, 'Nog oefenen']]);
   const review = el('review');
   review.replaceChildren();
-  const missed = round.results.filter(r => r.grade !== 'correct');
+  const missed = first.filter(r => r.grade !== 'correct');
   show('retry', missed.length);
   for (const r of missed) entry(review, r.question.text, r.answer.text, r.grade === 'typo' ? 'Spelfout' : 'Nog oefenen', r.input);
   el('summary').querySelector('h2').focus();
@@ -294,7 +303,7 @@ el('show-answer-btn').onclick = () => reveal();
 el('rate-right').onclick = () => gradeWord('correct');
 el('rate-wrong').onclick = () => gradeWord('wrong');
 el('again').onclick = () => startRound();
-el('retry').onclick = () => startRound(round.results.filter(r => r.grade !== 'correct').map(r => r.word));
+el('retry').onclick = () => startRound(round.results.filter(r => !r.repeat && r.grade !== 'correct').map(r => r.word));
 el('mobile-options').onclick = event => {
   const button = event.currentTarget;
   button.setAttribute('aria-expanded', button.getAttribute('aria-expanded') !== 'true');

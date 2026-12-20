@@ -18,8 +18,11 @@ Voor offline oefenen laad je de app eerst met verbinding. Wacht tot **Offline be
 
 - Kies bovenaan de woordenlijst. De knop **Vertaalrichting** wisselt de vraag- en antwoordtaal om. Op een telefoon vind je de instellingen onder de balk met de taalcodes.
 - Kies typen of kaartjes en een ronde van 10, 20 of 30 woorden. Een kleinere selectie bevat elk woord één keer. Woorden die aan de beurt zijn komen eerst.
-- Een goed antwoord schuift het woord één vak op. De herhaaltermijnen zijn 4 uur, 1 dag, 3 dagen en 7 dagen. Vanaf vak 4 telt het woord als geleerd.
-- Een kleine spelfout laat het woord in hetzelfde vak. Een fout antwoord zet het terug in vak 1. In beide gevallen kun je het woord direct opnieuw oefenen na de ronde.
+- De app gebruikt herhaling met tussenpozen. Elk woord zit in een vak. Een goed antwoord op een woord dat aan de beurt is, schuift het één vak op. Het woord komt dan terug na 4 uur, 1 dag, 3 dagen, 1 week, 2 weken, 1 maand en daarna steeds na 2 maanden. Vanaf vak 4 telt het woord als geleerd.
+- Een goed antwoord op een woord dat nog niet aan de beurt is, verandert niets aan het vak. Zo schuiven woorden niet maanden vooruit als je dezelfde lijst op één dag vaak oefent.
+- Een kleine spelfout laat het woord in hetzelfde vak. Een fout antwoord zet het terug in vak 1. In beide gevallen is het woord meteen weer aan de beurt.
+- Een woord dat je fout of met een spelfout beantwoordt, komt in dezelfde ronde drie kaartjes later nog een keer terug, hooguit twee keer. Die herhalingen tellen niet mee voor je score of je vak.
+- De voortgang staat per apparaat en per browser in de lokale opslag, ook voor geïmporteerde lijsten en lesbestanden. Er gaat niets naar GitHub of een server.
 - Kies een **Dagdoel** van 10, 20, 50 of 100 antwoorden. Onder de oefening zie je hoeveel je vandaag al hebt gedaan, over alle lijsten samen, en hoeveel dagen op rij je het doel haalde.
 - Naast woordenlijsten zijn er grammaticalijsten voor Duits, Frans en Engels. Daar typ je alleen het ontbrekende woord of de werkwoordsvorm, en telt een kleine fout als fout.
 - **Voortgang** toont de resultaten van de hele gekozen lijst in één richting. De grafiek toont de laatste zeven kalenderdagen. Het slagingspercentage en de tien lastigste woorden gebruiken alle vastgelegde pogingen. Oude scores blijven behouden. Voor eerdere versies zijn geen dagtotalen beschikbaar.
