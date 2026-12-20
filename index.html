@@ -163,6 +163,7 @@
     .cover-field { display:flex; gap:16px; align-items:center }
     .cover-field .stack { flex:1; gap:10px }
     .cover-field .cover { width:84px; height:110px }
+    #link-text { flex:1; min-height:44px; padding-inline:14px }
     .word-editor { display:grid; grid-template-columns:1fr 1fr .8fr 46px; gap:10px; align-items:end }
     .word-editor:not(:first-child) label span { position:absolute; overflow:hidden; width:1px; height:1px; clip-path:inset(50%) }
     .word-editor input { margin-top:4px }
@@ -235,7 +236,7 @@
       .metrics div { font-size:.79rem; padding:11px 3px }
       .metrics b { font-size:1.4rem }
       .tile .actions { width:100% }
-      .tile .actions .primary { flex:1 }
+      .tile .actions .primary { flex:1 0 auto }
     }
     @media (max-width:520px) {
       nav button { padding:0; font-size:.83rem }
@@ -403,6 +404,10 @@
       <div class="panel tools">
         <h2>Een lijst importeren</h2>
         <p class="small">Kies een JSON- of CSV-bestand. Zet in een CSV het woord en de vertaling naast elkaar, eventueel met de categorie als eerste kolom. Gebruik een komma of puntkomma als scheidingsteken. Controleer de taal en de woorden voordat je opslaat. Een lesbestand met een boeknaam en omslag importeer je op dezelfde manier. Bewaar je lesbestanden op je eigen computer.</p>
+        <form id="link-form" class="stack">
+          <p class="small">Kreeg je een leslink? Tik erop, of plak hem hier als je de app vanaf je beginscherm gebruikt. Met de deelknop bij een eigen lijst maak je zelf een leslink voor een ander apparaat. De woorden zitten in de link zelf en worden nergens online opgeslagen.</p>
+          <div class="row"><input id="link-text" required placeholder="Plak een leslink" aria-label="Leslink" autocomplete="off"><button type="submit">Openen</button></div>
+        </form>
       </div>
       <form class="panel tools stack" id="paste-form">
         <h2>Woorden plakken</h2>

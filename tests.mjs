@@ -390,3 +390,17 @@ test('lesson files keep an optional book name and an embedded cover picture', ()
     assert.throws(() => validateDeck({ ...lesson, cover }), /omslag/i);
   }
 });
+
+test('a lesson link carries a whole list in the part after #, and broken links are refused', async () => {
+  const { lessonLink, readLessonLink } = await import('./data.js');
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const lesson = validateDeck({ id: 'ni-1', title: 'Unit 1', book: 'Boek', cover: png, fromLang: 'nl', toLang: 'en',
+    items: [{ id: 'a', category: 'Lesson 1', prompt: 'geïnteresseerd', answer: 'interested' }] });
+  const link = await lessonLink(lesson, 'https://example.org/app/?x=1#old');
+  assert.match(link, /^https:\/\/example\.org\/app\/\?x=1#les=[A-Za-z0-9_-]+$/);
+  assert.deepEqual(await readLessonLink(link), lesson);
+  assert.deepEqual(await readLessonLink('Kijk: ' + link + ' \n'), lesson);
+  assert.equal(await readLessonLink('https://example.org/app/'), null);
+  await assert.rejects(readLessonLink(link.slice(0, -12)), /leslink/);
+  await assert.rejects(readLessonLink('#les=!!!'), /leslink/);
+});

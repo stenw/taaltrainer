@@ -1,5 +1,5 @@
 import { LANGUAGES, languageName, dailyTotals, goalStreak, dayKey, sides, withoutHint, evaluate, readState, record, makeRound, summarize, statistics } from './trainer.js';
-import { PROGRESS, CUSTOM, COVER_LIMIT, newId, validateProgress, validateDeck, parseDeck, parseTable, saveDeck } from './data.js';
+import { PROGRESS, CUSTOM, COVER_LIMIT, LINK_PREFIX, lessonLink, readLessonLink, newId, validateProgress, validateDeck, parseDeck, parseTable, saveDeck } from './data.js';
 
 const el = id => document.getElementById(id);
 const all = selector => Array.from(document.querySelectorAll(selector));
@@ -384,9 +384,9 @@ function showCover(image, source) {
 }
 
 // Shrinks a chosen picture so a cover stays small in the browser's storage and in lesson files.
-async function coverFromFile(file) {
+async function coverFromFile(file, size = 480) {
   const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 480 / Math.max(bitmap.width, bitmap.height));
+  const scale = Math.min(1, size / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(bitmap.width * scale);
   canvas.height = Math.round(bitmap.height * scale);
@@ -401,6 +401,53 @@ async function coverFromFile(file) {
   }
   throw new Error('Deze afbeelding is te groot voor een omslag.');
 }
+
+// Sends a list to another device as a link. A small cover keeps the link short.
+async function shareLesson(list) {
+  try {
+    const cover = list.cover ? await coverFromFile(await (await fetch(list.cover)).blob(), 160) : '';
+    const url = await lessonLink({ ...list, cover }, location.href);
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: deckTitle(list), url });
+        return;
+      } catch (error) {
+        if (error.name === 'AbortError') return;
+      }
+    }
+    await navigator.clipboard.writeText(url);
+    message('De leslink is gekopieerd. Stuur hem naar het andere apparaat en open hem daar.', true);
+  } catch {
+    message('Delen lukt niet in deze browser. Download de lijst en importeer het bestand op het andere apparaat.');
+  }
+}
+
+async function openLessonLink(value) {
+  try {
+    const list = await readLessonLink(value);
+    if (!list) throw new Error('Dit is geen leslink. Een leslink bevat #les= in het adres.');
+    openEditor(list, 'import');
+    message('Controleer de les en kies Lijst opslaan. De woorden blijven alleen op dit apparaat.', true);
+  } catch (error) {
+    go('library');
+    message(error.message);
+  }
+}
+
+async function openLinkInAddress() {
+  if (!location.hash.startsWith(LINK_PREFIX)) return;
+  const address = location.href;
+  history.replaceState(null, '', location.pathname + location.search);
+  if (draft?.dirty && !await ask('Les openen?', 'Je wijzigingen in de lijst die je nu bewerkt gaan verloren.', 'Les openen')) return;
+  await openLessonLink(address);
+}
+
+window.addEventListener('hashchange', openLinkInAddress);
+el('link-form').onsubmit = event => {
+  event.preventDefault();
+  openLessonLink(el('link-text').value);
+  el('link-text').value = '';
+};
 
 function renderLibrary() {
   renderPasteForm();
@@ -434,6 +481,7 @@ function renderLibrary() {
         go('practice');
       }, '', 'primary'),
       action(local ? 'Bewerken' : 'Kopie maken', () => openEditor(list, local ? 'edit' : 'copy'), local ? 'edit' : 'copy'),
+      ...(local ? [action('', () => shareLesson(list), 'share', 'bare', `${list.title} naar een ander apparaat sturen`)] : []),
       action('', () => download(list, list.id.replace(/[^a-z0-9_-]/gi, '-') + '.json'), 'download', 'bare',
         `${list.title} downloaden als JSON`)
     );
@@ -818,6 +866,7 @@ async function init() {
   go('practice');
   if (incomplete) message('Niet alle standaardlijsten zijn geladen. Probeer het opnieuw met een verbinding of kies een eigen lijst.');
   if (locked.size) message('Sommige opgeslagen gegevens konden niet worden gelezen. De oorspronkelijke gegevens zijn behouden.');
+  await openLinkInAddress();
 }
 
 init();
