@@ -64,7 +64,7 @@ test('equivalent translations share one card and still accept the original wordi
 });
 
 test('each alternative on each actual card works in both directions', () => {
-  for (const deck of lists) for (const word of deck.items) for (const reverse of [false, true]) {
+  for (const deck of lists.filter(d => d.type === 'words')) for (const word of deck.items) for (const reverse of [false, true]) {
     const { question, answer } = sides(deck, word, reverse);
     assert.equal(answer.text, reverse ? word.prompt : word.answer);
     assert.equal(question.text, reverse ? word.answer : word.prompt);
@@ -307,4 +307,28 @@ test('English answers accept contractions and British or American words', () => 
   assert.equal(evaluate('the lift', answer('lift'), 'en'), 'correct');
   assert.equal(evaluate('the elevater', answer('lift'), 'en'), 'typo');
   assert.equal(evaluate('the stairs', answer('lift'), 'en'), 'wrong');
+});
+
+test('grammar lists keep their type and every answer is accepted', () => {
+  const grammar = lists.filter(d => d.type === 'grammar');
+  assert.deepEqual(grammar.map(d => d.id), ['grammar-de-cases', 'grammar-fr-present', 'grammar-en-verbs']);
+  for (const deck of grammar) {
+    assert.equal(deck.fromLang, deck.toLang);
+    for (const w of deck.items) {
+      for (const part of w.answer.split('/')) assert.equal(evaluate(part, w.answer, deck.toLang, true), 'correct', w.id);
+    }
+  }
+  assert.equal(de.type, 'words');
+  assert.equal(validateDeck({ items: [{ prompt: 'a', answer: 'b' }], type: 'other' }).type, 'words');
+});
+
+test('grammar answers are graded strictly', () => {
+  assert.equal(evaluate('dem', 'den', 'de', true), 'wrong');
+  assert.equal(evaluate('Den', 'den', 'de', true), 'correct');
+  assert.equal(evaluate('prend', 'je prends / prends', 'fr', true), 'wrong');
+  assert.equal(evaluate('prend', 'je prends / prends', 'fr'), 'typo');
+  assert.equal(evaluate('j ecoute', "j'écoute / écoute", 'fr', true), 'correct');
+  assert.equal(evaluate('nous finissons', 'nous finissons / finissons', 'fr', true), 'correct');
+  assert.equal(evaluate("she's lived", "has lived / 's lived", 'en', true), 'wrong');
+  assert.equal(evaluate("'ve never been", "have never been / 've never been", 'en', true), 'correct');
 });

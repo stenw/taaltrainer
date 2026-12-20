@@ -98,16 +98,23 @@ function renderDirections() {
   const { question, answer } = sides(deck, deck.items[0], reverse);
   for (const id of ['direction', 'stats-direction']) {
     const button = el(id);
+    button.disabled = grammar();
+    if (grammar()) {
+      button.replaceChildren(lang(answer.lang), element('span', '', 'Grammatica'));
+      button.setAttribute('aria-label', `Grammatica ${languageName(answer.lang)}`);
+      continue;
+    }
     button.replaceChildren(lang(question.lang), icon('swap'), lang(answer.lang));
     button.setAttribute('aria-label', `${languageName(question.lang)} naar ${languageName(answer.lang)}. Richting omdraaien`);
   }
   const short = code => code.toUpperCase();
   el('mobile-options').querySelector('span').textContent =
-    `${short(question.lang)} → ${short(answer.lang)} · ${mode === 'type' ? 'Typen' : 'Kaartjes'} · ${limit}` +
+    `${grammar() ? short(answer.lang) + ' grammatica' : short(question.lang) + ' → ' + short(answer.lang)} · ${mode === 'type' ? 'Typen' : 'Kaartjes'} · ${limit}` +
     (category ? ' · ' + category : '');
 }
 
 const decks = () => [...bundled, ...custom];
+const grammar = () => deck?.type === 'grammar';
 const filtered = () => deck.items.filter(w => !category || w.category === category);
 const stateFor = w => readState(progress, deck.id, w.id, reverse);
 
@@ -121,7 +128,7 @@ function selectDeck(d, selectedCategory = '', backwards = false) {
     selectedCategory = renamed[selectedCategory] ?? selectedCategory;
   }
   category = categories.includes(selectedCategory) ? selectedCategory : '';
-  reverse = backwards;
+  reverse = backwards && deck.type !== 'grammar';
   const options = decks().map(list => new Option(
     `${deckTitle(list)} · ${languageName(list.toLang)}${custom.includes(list) ? ' (eigen)' : ''}`, list.id));
   el('deck-select').replaceChildren(...options);
@@ -272,7 +279,7 @@ el('type-area').onsubmit = event => {
   const input = el('answer-input').value.trim();
   if (!current || current.revealed) return;
   if (!input) { el('answer-input').value = ''; el('answer-input').reportValidity(); return; }
-  gradeWord(evaluate(input, current.answer.text, current.answer.lang), input);
+  gradeWord(evaluate(input, current.answer.text, current.answer.lang, grammar()), input);
 };
 el('skip').onclick = () => gradeWord('wrong');
 el('next-btn').onclick = () => nextWord();
@@ -449,7 +456,7 @@ el('edit-form').onsubmit = async event => {
     const title = el('list-title').value.trim();
     const fromLang = el('source').value, toLang = el('target').value;
     if (!title) throw new Error('Vul de naam van de lijst in.');
-    if (fromLang === toLang) throw new Error('Kies twee verschillende talen.');
+    if (fromLang === toLang && list.type !== 'grammar') throw new Error('Kies twee verschillende talen.');
     const items = all('.word-editor').map(row => {
       const item = { id: row.dataset.id };
       row.querySelectorAll('input').forEach(input => { item[input.name] = input.value; });
@@ -458,7 +465,8 @@ el('edit-form').onsubmit = async event => {
     const data = {
       id: kind === 'copy' ? newId('custom') : list.id, title, fromLang, toLang, items,
       speechLang: list.toLang === toLang ? list.speechLang : '',
-      hint: list.toLang === toLang ? list.hint : ''
+      hint: list.toLang === toLang ? list.hint : '',
+      type: list.type
     };
     const next = saveDeck(custom, data, editing ? list.id : null, bundled.map(d => d.id));
     if (editing && list.items.some(old => !items.some(w => w.id === old.id)) &&

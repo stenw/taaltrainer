@@ -45,7 +45,8 @@ export function validateDeck(data, title = 'Mijn lijst', defaultLang = 'de') {
   return {
     id, title: field(data.title) || title, items, fromLang, toLang,
     speechLang: data.speechLang ? language(data.speechLang) : '',
-    hint: field(data.hint)
+    hint: field(data.hint),
+    type: data.type === 'grammar' ? 'grammar' : 'words'
   };
 }
 

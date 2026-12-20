@@ -1,5 +1,8 @@
 [
   { "id": "hotel-de", "title": "Hotel & Camping (NL → DE)", "file": "./decks/hotel-de.json" },
   { "id": "hotel-fr", "title": "Hotel & Camping (NL → FR)", "file": "./decks/hotel-fr.json" },
-  { "id": "hotel-en", "title": "Hotel & Camping (NL → EN)", "file": "./decks/hotel-en.json" }
+  { "id": "hotel-en", "title": "Hotel & Camping (NL → EN)", "file": "./decks/hotel-en.json" },
+  { "id": "grammar-de-cases", "title": "Grammatica: lidwoorden en naamvallen (DE)", "file": "./decks/grammar-de-cases.json" },
+  { "id": "grammar-fr-present", "title": "Grammatica: werkwoorden in de présent (FR)", "file": "./decks/grammar-fr-present.json" },
+  { "id": "grammar-en-verbs", "title": "Grammatica: werkwoorden en tijden (EN)", "file": "./decks/grammar-en-verbs.json" }
 ]
