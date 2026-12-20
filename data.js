@@ -17,6 +17,18 @@ function identifier(value, fallback) {
   return id;
 }
 
+// A cover is an embedded picture, so a lesson file stays one file and works offline.
+export const COVER_LIMIT = 400_000;
+
+function cover(value) {
+  if (value === undefined || value === null || value === '') return '';
+  if (typeof value !== 'string' || !/^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/]+=*$/i.test(value)) {
+    throw new Error('De omslag moet een PNG-, JPEG-, WebP- of GIF-afbeelding zijn, opgeslagen als data-URL.');
+  }
+  if (value.length > COVER_LIMIT) throw new Error('De omslagafbeelding is te groot. Kies hem opnieuw in de app, dan wordt hij verkleind.');
+  return value;
+}
+
 function language(value) {
   if (!/^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i.test(field(value))) throw new Error('Ongeldige taalcode.');
   return field(value);
@@ -42,12 +54,17 @@ export function validateDeck(data, title = 'Mijn lijst', defaultLang = 'de') {
   const toLang = language(data.toLang ?? defaultLang).toLowerCase();
   const id = identifier(data.id, '') || newId('custom');
   if (id.includes(':')) throw new Error('De lijstcode mag geen dubbele punt bevatten.');
-  return {
+  const deck = {
     id, title: field(data.title) || title, items, fromLang, toLang,
     speechLang: data.speechLang ? language(data.speechLang) : '',
     hint: field(data.hint),
     type: data.type === 'grammar' ? 'grammar' : 'words'
   };
+  // Optional lesson details. They are left out when empty, so older lists keep their shape.
+  const book = field(data.book), image = cover(data.cover);
+  if (book) deck.book = book;
+  if (image) deck.cover = image;
+  return deck;
 }
 
 function csvRows(text, delimiter) {

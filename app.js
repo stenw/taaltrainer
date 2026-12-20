@@ -1,5 +1,5 @@
 import { LANGUAGES, languageName, dailyTotals, goalStreak, dayKey, sides, withoutHint, evaluate, readState, record, makeRound, summarize, statistics } from './trainer.js';
-import { PROGRESS, CUSTOM, newId, validateProgress, validateDeck, parseDeck, parseTable, saveDeck } from './data.js';
+import { PROGRESS, CUSTOM, COVER_LIMIT, newId, validateProgress, validateDeck, parseDeck, parseTable, saveDeck } from './data.js';
 
 const el = id => document.getElementById(id);
 const all = selector => Array.from(document.querySelectorAll(selector));
@@ -138,6 +138,7 @@ function selectDeck(d, selectedCategory = '', backwards = false) {
   text('deck-kind', deck.type === 'grammar' ? 'Grammatica' : 'Woordenlijst');
   const size = deck.type === 'grammar' ? `${deck.items.length} ${deck.items.length === 1 ? 'oefening' : 'oefeningen'}` : wordsLabel(deck.items.length);
   el('deck-info').replaceChildren(lang(deck.toLang), element('span', '', '·'), size);
+  showCover(el('deck-cover'), deck.cover);
   el('category-select').replaceChildren(new Option('Alle categorieën', ''), ...categories.map(c => new Option(c, c)));
   el('category-select').value = category;
   startRound();
@@ -376,6 +377,31 @@ function action(caption, handler, symbol = '', style = '', aria = '') {
   return button;
 }
 
+function showCover(image, source) {
+  image.hidden = !source;
+  if (source) image.src = source;
+  else image.removeAttribute('src');
+}
+
+// Shrinks a chosen picture so a cover stays small in the browser's storage and in lesson files.
+async function coverFromFile(file) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 480 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  const context = canvas.getContext('2d');
+  context.fillStyle = 'white';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  for (const quality of [0.82, 0.6, 0.4]) {
+    const url = canvas.toDataURL('image/jpeg', quality);
+    if (url.length <= COVER_LIMIT) return url;
+  }
+  throw new Error('Deze afbeelding is te groot voor een omslag.');
+}
+
 function renderLibrary() {
   renderPasteForm();
   const target = el('lists');
@@ -383,12 +409,20 @@ function renderLibrary() {
   for (const list of decks()) {
     const local = custom.includes(list);
     const tile = element('article', 'tile panel');
-    const info = element('div');
+    const info = element('div', 'tile-info');
+    const details = element('div');
     const pair = element('div', 'langs');
     if (list.type === 'grammar') pair.append(lang(list.toLang), '· Grammatica');
     else pair.append(lang(list.fromLang), '→', lang(list.toLang));
-    info.append(pair, element('h2', '', deckTitle(list)),
-      element('p', 'small', `${wordsLabel(list.items.length)} · ${local ? 'Eigen lijst' : 'Standaardlijst'}`));
+    details.append(pair, element('h2', '', deckTitle(list)),
+      element('p', 'small', [wordsLabel(list.items.length), list.book, local ? 'Eigen lijst' : 'Standaardlijst'].filter(Boolean).join(' · ')));
+    if (list.cover) {
+      const image = element('img', 'cover');
+      image.alt = '';
+      image.src = list.cover;
+      info.append(image);
+    }
+    info.append(details);
     const buttons = element('div', 'actions');
     buttons.append(
       action('Oefenen', async () => {
@@ -446,10 +480,12 @@ function addRow(word = {}) {
 }
 
 function openEditor(list, kind) {
-  draft = { list, kind, dirty: false };
+  draft = { list, kind, dirty: false, cover: list.cover || '' };
   go('editor');
   text('editor-title', { new: 'Nieuwe lijst', edit: 'Lijst bewerken', copy: 'Kopie bewerken', import: 'Lijst importeren' }[kind]);
   el('list-title').value = kind === 'copy' ? deckTitle(list) + ' (kopie)' : list.title;
+  el('list-book').value = list.book || '';
+  renderCoverField();
   for (const [id, value] of [['source', list.fromLang], ['target', list.toLang]]) {
     const codes = [...new Set([...Object.keys(LANGUAGES), list.fromLang, list.toLang])];
     el(id).replaceChildren(...codes.map(code => new Option(languageName(code), code)));
@@ -461,6 +497,32 @@ function openEditor(list, kind) {
   if (!list.items.length) addRow();
   el('list-title').focus();
 }
+
+function renderCoverField() {
+  showCover(el('cover-preview'), draft.cover);
+  show('cover-remove', draft.cover);
+}
+
+el('cover-btn').onclick = () => el('cover-file').click();
+el('cover-file').onchange = async event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  try {
+    draft.cover = await coverFromFile(file);
+    draft.dirty = true;
+    renderCoverField();
+    show('edit-error', false);
+  } catch (error) {
+    text('edit-error', error.message || 'Deze afbeelding kan niet worden geopend.');
+    show('edit-error', true);
+  }
+};
+el('cover-remove').onclick = () => {
+  draft.cover = '';
+  draft.dirty = true;
+  renderCoverField();
+};
 
 el('new-list').onclick = () => openEditor({ title: '', fromLang: 'nl', toLang: 'de', items: [] }, 'new');
 el('add-word').onclick = () => {
@@ -489,7 +551,8 @@ el('edit-form').onsubmit = async event => {
       id: kind === 'copy' ? newId('custom') : list.id, title, fromLang, toLang, items,
       speechLang: list.toLang === toLang ? list.speechLang : '',
       hint: list.toLang === toLang ? list.hint : '',
-      type: list.type
+      type: list.type,
+      book: el('list-book').value, cover: draft.cover
     };
     const next = saveDeck(custom, data, editing ? list.id : null, bundled.map(d => d.id));
     if (editing && list.items.some(old => !items.some(w => w.id === old.id)) &&
