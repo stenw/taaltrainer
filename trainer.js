@@ -22,6 +22,13 @@ export function sides(deck, word, reverse) {
   return reverse ? { question: target, answer: source } : { question: source, answer: target };
 }
 
+// Listening practice: the app reads the foreign word aloud and the learner types that same word.
+// The Dutch meaning is only shown afterwards.
+export function listening(deck, word) {
+  const { question: meaning, answer: heard } = sides(deck, word, false);
+  return { question: heard, answer: heard, meaning };
+}
+
 export function normalize(text, lang) {
   let value = text.normalize('NFC').toLowerCase();
   if (lang.split('-')[0] === 'de') {
@@ -147,7 +154,7 @@ export function dayKey(date) {
 export function dailyTotals(progress) {
   const totals = {};
   for (const entry of Object.values(progress)) {
-    for (const state of [entry, entry.reverse]) {
+    for (const state of [entry, entry.reverse, entry.listen]) {
       for (const [day, c] of Object.entries(state?.history || {})) {
         totals[day] = (totals[day] || 0) + (c.correct || 0) + (c.typo || 0) + (c.wrong || 0);
       }
@@ -169,17 +176,20 @@ export function goalStreak(totals, goal, today = new Date()) {
 }
 
 // Keep the original deckId:wordId, box and nextDue fields for forward practice.
+// Reverse practice and listening practice each keep their own box under `reverse` and `listen`.
 function initial() { return { box: 1, nextDue: 0 }; }
+const channel = side => side === 'listen' ? 'listen' : side ? 'reverse' : '';
 
-export function readState(progress, deckId, wordId, reverse) {
+export function readState(progress, deckId, wordId, side) {
   const entry = progress[`${deckId}:${wordId}`];
-  return (reverse ? entry?.reverse : entry) || initial();
+  const name = channel(side);
+  return (name ? entry?.[name] : entry) || initial();
 }
 
-export function record(progress, deckId, wordId, reverse, grade, now = Date.now()) {
+export function record(progress, deckId, wordId, side, grade, now = Date.now()) {
   const key = `${deckId}:${wordId}`;
   const forward = progress[key] || initial();
-  const old = readState(progress, deckId, wordId, reverse);
+  const old = readState(progress, deckId, wordId, side);
   const state = { ...old };
   // A minor typo keeps the current box and schedules another try immediately.
   // A correct answer before the word is due keeps its box and date: practising
@@ -194,7 +204,8 @@ export function record(progress, deckId, wordId, reverse, grade, now = Date.now(
   const counts = { correct: 0, typo: 0, wrong: 0, ...old.history?.[day] };
   counts[grade]++;
   state.history = { ...old.history, [day]: counts };
-  progress[key] = reverse ? { ...forward, reverse: state } : state;
+  const name = channel(side);
+  progress[key] = name ? { ...forward, [name]: state } : state;
 }
 
 export function statistics(words, stateFor, now = new Date()) {

@@ -114,6 +114,9 @@
     .hint { margin-top:8px; border-top:1px solid #e6ecf4; padding-top:17px; color:var(--muted); font-size:.835rem; display:flex; align-items:center; gap:8px; justify-content:center }
     .hint svg { width:18px; color:#aa6800 }
     #card-area { margin:12px 0 32px }
+    .listen-area { display:flex; gap:10px; margin-top:16px; flex-wrap:wrap; justify-content:center }
+    #listen-btn { min-height:56px; padding-inline:28px; font-size:1.1rem }
+    #listen-btn .icon { width:24px }
     #show-answer-btn { width:min(330px,100%); min-height:52px }
     #response { margin-top:4px }
     #feedback { background:var(--pale); border-radius:14px; padding:16px; overflow-wrap:anywhere }
@@ -311,6 +314,7 @@
             <div class="toggle" role="group" aria-label="Oefenvorm">
               <button id="mode-type" data-mode="type" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="./icons.svg#keys"/></svg> Typen</button>
               <button id="mode-card" data-mode="card" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="./icons.svg#layers"/></svg> Kaartjes</button>
+              <button id="mode-listen" data-mode="listen" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="./icons.svg#sound"/></svg> Luisteren</button>
             </div>
           </div>
           <div>
@@ -342,9 +346,13 @@
           <div class="track" role="progressbar" aria-label="Beantwoorde woorden" aria-valuemin="0" aria-valuenow="0" id="round-progress"><div id="bar"></div></div>
           <div class="question" aria-live="polite">
             <div class="category" id="card-category"></div>
-            <div class="prompt-line">
+            <div class="prompt-line" id="prompt-line">
               <h2 id="prompt-word"></h2>
               <button class="sound" id="hear-question" aria-label="Beluister de vraag"><svg class="icon" aria-hidden="true"><use href="./icons.svg#sound"/></svg></button>
+            </div>
+            <div class="listen-area" id="listen-area" hidden>
+              <button class="primary" id="listen-btn"><svg class="icon" aria-hidden="true"><use href="./icons.svg#sound"/></svg> Luister</button>
+              <button id="listen-slow">Langzaam</button>
             </div>
             <p class="clue" id="prompt-clue" hidden></p>
           </div>
@@ -364,6 +372,7 @@
                 <strong id="answer"></strong>
                 <button class="sound" id="speak-btn" aria-label="Beluister het antwoord"><svg class="icon" aria-hidden="true"><use href="./icons.svg#sound"/></svg></button>
               </div>
+              <p class="small" id="meaning" hidden></p>
               <p class="small" id="submitted"></p>
             </div>
             <div id="card-rate-row" class="actions">

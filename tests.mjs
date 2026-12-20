@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { evaluate, sides, withoutHint, readState, record, statistics, makeRound, requeue, summarize, dailyTotals, goalStreak } from './trainer.js';
+import { evaluate, sides, listening, withoutHint, readState, record, statistics, makeRound, requeue, summarize, dailyTotals, goalStreak, dayKey } from './trainer.js';
 import { validateDeck, parseDeck, parseTable, validateProgress, saveDeck, PROGRESS, CUSTOM } from './data.js';
 
 const file = path => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -451,6 +451,29 @@ test('missed words come back later in the round, at most twice, and only first a
   assert.equal(answer('typo'), 'a');
   assert.equal(round.results.length, round.words.length);
   assert.deepEqual(summarize(round.results), { correct: 4, typo: 0, wrong: 1 });
+});
+
+test('listening practice speaks the foreign word, keeps its own box and counts for the daily goal', () => {
+  const word = en.items[0];
+  const card = listening(en, word);
+  assert.equal(card.question.text, word.answer);
+  assert.equal(card.question.lang, 'en');
+  assert.equal(card.answer, card.question);
+  assert.equal(card.meaning.text, word.prompt);
+  assert.equal(evaluate(word.answer.split('/')[0], card.answer.text, card.answer.lang), 'correct');
+  const data = {};
+  record(data, en.id, word.id, false, 'correct', now);
+  record(data, en.id, word.id, 'listen', 'correct', now);
+  record(data, en.id, word.id, 'listen', 'wrong', now);
+  record(data, en.id, word.id, true, 'correct', now);
+  assert.equal(readState(data, en.id, word.id, false).box, 2);
+  assert.equal(readState(data, en.id, word.id, true).box, 2);
+  assert.equal(readState(data, en.id, word.id, 'listen').box, 1);
+  record(data, en.id, word.id, false, 'wrong', now);
+  assert.equal(readState(data, en.id, word.id, 'listen').history[dayKey(today)].wrong, 1);
+  assert.equal(dailyTotals(data)[dayKey(today)], 5);
+  assert.deepEqual(validateProgress(JSON.parse(JSON.stringify(data))), data);
+  assert.throws(() => validateProgress({ 'a:b': { box: 1, nextDue: 0, listen: { box: 0, nextDue: 0 } } }));
 });
 
 test('a clue tells apart words that share a question, and a word hint is kept and shown', async () => {
