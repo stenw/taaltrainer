@@ -72,13 +72,13 @@ function minorTypo(input, answer) {
       input.slice(i + 2) === answer.slice(i + 2));
 }
 
-export function evaluate(input, text, lang) {
+export function evaluate(input, text, lang, strict = false) {
   const actual = normalize(input, lang);
   if (!actual) return 'wrong';
   const options = alternatives(text, lang);
   const typed = lang === 'nl' && text.includes('(') ? withoutHint(input, lang) : input;
   if (spellings(typed, lang).some(variant => options.includes(variant))) return 'correct';
-  if (options.some(answer => minorTypo(actual, answer))) return 'typo';
+  if (!strict && options.some(answer => minorTypo(actual, answer))) return 'typo';
   return 'wrong';
 }
 
