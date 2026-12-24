@@ -1,6 +1,6 @@
 import {
   LANGUAGES, AUDIO_MODES, languageName, clue, dailyTotals, goalStreak, dayKey, sides, listening, spokenText,
-  accents, otherAccent, practiceModes, exerciseFor, gradeInput, readState, record, makeRound, mixedRound, combinedState, requeue, summarize, statistics
+  accents, otherAccent, practiceModes, exerciseFor, gradeInput, readState, record, acceptAnswer, makeRound, mixedRound, combinedState, requeue, unqueue, summarize, statistics
 } from './trainer.js';
 import { PROGRESS, CUSTOM, COVER_LIMIT, LINK_PREFIX, lessonLink, readLessonLink, newId, validateProgress, validateDeck, decodeText, parseDeck, parseTable, makeDeckSearch, saveDeck } from './data.js';
 
@@ -364,24 +364,51 @@ function reveal(grade, input = '') {
   show('submitted', input && grade !== 'correct');
   show('card-rate-row', !grade);
   show('post-check-row', Boolean(grade));
-  el('next-btn').querySelector('span').textContent = round.results.length === round.words.length ? 'Bekijk resultaat' : 'Volgende';
+  // The app cannot know every good translation. A chosen option is never in doubt.
+  show('accept', input && grade !== 'correct' && !current.options);
+  labelNext();
   el(grade ? 'next-btn' : 'rate-wrong').focus({ preventScroll: true });
+}
+
+function labelNext() {
+  el('next-btn').querySelector('span').textContent = round.results.length === round.words.length ? 'Bekijk resultaat' : 'Volgende';
 }
 
 function gradeWord(grade, input = '') {
   if (!current || current.graded) return;
   current.graded = true;
+  const at = Date.now();
+  let before;
   // Only the first answer in a round moves the word between boxes.
   if (!current.repeat) {
     progress = latestProgress();
-    record(progress, deck.id, current.word.id, side(current.mode), grade);
+    before = readState(progress, deck.id, current.word.id, side(current.mode));
+    record(progress, deck.id, current.word.id, side(current.mode), grade, at);
     unsaved = !persist(PROGRESS, progress);
   }
-  round.results.push({ ...current, grade, input });
+  round.results.push({ ...current, grade, input, before, at });
   if (grade !== 'correct') requeue(round, current.word);
   counts();
   if (current.revealed) nextWord();
   else reveal(grade, input);
+}
+
+// Counts the answer that was just rejected as correct after all.
+function acceptLast() {
+  const result = round.results.at(-1);
+  if (!result.repeat) {
+    progress = latestProgress();
+    acceptAnswer(progress, deck.id, result.word.id, side(result.mode), result);
+    unsaved = !persist(PROGRESS, progress);
+  }
+  result.grade = 'correct';
+  unqueue(round, result.word);
+  counts();
+  el('feedback').dataset.grade = 'correct';
+  text('feedback-title', 'Toch goed gerekend');
+  labelNext();
+  el('next-btn').focus({ preventScroll: true });
+  show('accept', false);
 }
 
 function speak(side, rate = 1) {
@@ -437,6 +464,7 @@ el('type-area').onsubmit = event => {
 };
 el('skip').onclick = () => gradeWord('wrong');
 el('next-btn').onclick = () => nextWord();
+el('accept').onclick = acceptLast;
 el('hear-question').onclick = () => speak(current.question);
 el('listen-btn').onclick = () => { speak(current.question); el('answer-input').focus({ preventScroll: true }); };
 el('listen-slow').onclick = () => { speak(current.question, 0.6); el('answer-input').focus({ preventScroll: true }); };

@@ -193,7 +193,7 @@ export async function launch() {
       // Types at the cursor, without replacing what is already there.
       insert: value => send('Input.insertText', { text: value }),
       async press(key) {
-        const special = { Enter: [13, '\r'], ArrowUp: [38], ArrowDown: [40] }[key];
+        const special = { Enter: [13, '\r'], ArrowUp: [38], ArrowDown: [40], Tab: [9] }[key];
         const [code, text] = special || [key.charCodeAt(0), key];
         const press = { key, windowsVirtualKeyCode: code, text };
         await send('Input.dispatchKeyEvent', { type: 'keyDown', ...press });

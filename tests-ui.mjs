@@ -678,3 +678,81 @@ ui('a phone does not explain a key that it does not have', { ...withAnimals(), w
   assert.equal(await page.visible('#type-hint'), true);
   assert.equal(await page.visible('#accent-hint'), false);
 });
+
+ui('"Toch goed" counts a rejected answer as correct and the word does not come back', withAnimals(), async page => {
+  const word = await asked(page, animals);
+  await submit(page, 'een ander goed antwoord');
+  assert.equal(await page.text('#round-position'), 'Woord 1 van 6');
+  assert.equal((await scores(page))[`eigen:${word.id}`].box, 1);
+  await page.click('#accept');
+  assert.equal(await page.text('#feedback-title'), 'Toch goed gerekend');
+  assert.equal(await page.run(() => document.getElementById('feedback').dataset.grade), 'correct');
+  assert.equal(await page.text('#answer'), word.answer);
+  assert.equal(await page.visible('#accept'), false);
+  assert.equal(await page.text('#round-position'), 'Woord 1 van 5');
+  assert.equal(await page.text('#round-score'), '1 goed');
+  assert.equal(await page.text('#stat-goal'), 'Vandaag 1 van 20');
+  const saved = (await scores(page))[`eigen:${word.id}`];
+  assert.equal(saved.box, 2);
+  assert.deepEqual(Object.values(saved.history), [{ correct: 1, typo: 0, wrong: 0 }]);
+  // The focus is back on the next button, so Enter continues.
+  await page.press('Enter');
+  for (let i = 1; i < 5; i++) {
+    assert.equal(await submit(page, right(await asked(page, animals))), 'Goed!');
+    await page.press('Enter');
+  }
+  assert.equal(await page.text('#result-line'), 'Alles goed!');
+  assert.equal(await page.visible('#retry'), false);
+});
+
+ui('"Toch goed" works with Tab and Enter, for a typo in the last word as well',
+  { storage: { [CUSTOM]: [own(animals.items.slice(0, 1))], [SETTINGS]: { id: 'eigen' } } }, async page => {
+    assert.equal(await submit(page, 'der Hunt'), 'Bijna! Let op de spelling.');
+    assert.equal(await page.text('#next-btn'), 'Volgende');
+    await page.press('Tab');
+    assert.equal(await page.run(() => document.activeElement.id), 'accept');
+    await page.press('Enter');
+    assert.equal(await page.text('#next-btn'), 'Bekijk resultaat');
+    await page.press('Enter');
+    assert.equal(await page.text('#result-line'), 'Alles goed!');
+  });
+
+ui('"Toch goed" on a repeated word helps the round but not the score', withAnimals(), async page => {
+  const missed = await asked(page, animals);
+  await submit(page, 'fout');
+  for (let i = 0; i < 3; i++) {
+    await page.click('#next-btn');
+    await submit(page, right(await asked(page, animals)));
+  }
+  await page.click('#next-btn');
+  assert.equal((await asked(page, animals)).id, missed.id);
+  const before = (await scores(page))[`eigen:${missed.id}`];
+  await submit(page, 'weer fout');
+  assert.equal(await page.text('#round-position'), 'Woord 5 van 7');
+  await page.click('#accept');
+  assert.equal(await page.text('#round-position'), 'Woord 5 van 6');
+  assert.deepEqual((await scores(page))[`eigen:${missed.id}`], before);
+});
+
+ui('"Toch goed" is only offered for a typed answer that was rejected', withAnimals(), async page => {
+  await submit(page, right(await asked(page, animals)));
+  assert.equal(await page.visible('#accept'), false);
+  await page.click('#next-btn');
+  await page.click('#skip');
+  assert.equal(await page.visible('#next-btn'), true);
+  assert.equal(await page.visible('#accept'), false);
+  await page.click('#mode-choice');
+  await page.answer(true);
+  const word = await asked(page, animals);
+  await page.run(a => [...document.querySelectorAll('#choices button')].find(b => b.lastChild.textContent !== a).click(), right(word));
+  assert.equal(await page.text('#feedback-title'), 'Nog even oefenen');
+  assert.equal(await page.visible('#accept'), false);
+  await page.click('#mode-listen');
+  await page.answer(true);
+  await submit(page, 'fout');
+  assert.equal(await page.visible('#accept'), true);
+  const heard = await page.run(() => window.spoken.at(-1).text);
+  await page.click('#accept');
+  const saved = (await scores(page))[`eigen:${animals.items.find(w => w.answer === heard).id}`];
+  assert.equal(saved.listen.box, 2);
+});

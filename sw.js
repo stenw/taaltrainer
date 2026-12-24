@@ -1,7 +1,7 @@
 // Increment this release for every change to the shell, index or bundled decks.
 const SCOPE = self.registration.scope;
 const PREFIX = 'taaltrainer:' + SCOPE + ':';
-const CACHE_NAME = PREFIX + 'v19';
+const CACHE_NAME = PREFIX + 'v20';
 const SHELL = ['./', './index.html', './app.js', './trainer.js', './data.js',
   './manifest.json', './icons.svg', './logo.svg', './landscape.svg'];
 const INDEX = new URL('./decks.json', SCOPE).href;
