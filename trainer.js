@@ -346,6 +346,12 @@ export function requeue(round, word, gap = REPEAT_GAP) {
   return true;
 }
 
+// Take a word that was put back out of the round again. It can only be among the cards still to come.
+export function unqueue(round, word) {
+  const at = round.words.indexOf(word, round.results.length);
+  if (at >= 0) round.words.splice(at, 1);
+}
+
 // Only the first answer to each word counts; repeats within a round are extra practice.
 export function summarize(results) {
   const count = { correct: 0, typo: 0, wrong: 0 };
@@ -394,9 +400,13 @@ export function readState(progress, deckId, wordId, side) {
   return (name ? entry?.[name] : entry) || initial();
 }
 
-export function record(progress, deckId, wordId, side, grade, now = Date.now()) {
+function store(progress, deckId, wordId, side, state) {
   const key = `${deckId}:${wordId}`;
-  const forward = progress[key] || initial();
+  const name = channel(side);
+  progress[key] = name ? { ...(progress[key] || initial()), [name]: state } : state;
+}
+
+export function record(progress, deckId, wordId, side, grade, now = Date.now()) {
   const old = readState(progress, deckId, wordId, side);
   const state = { ...old };
   // A minor typo keeps the current box and schedules another try immediately.
@@ -412,8 +422,23 @@ export function record(progress, deckId, wordId, side, grade, now = Date.now()) 
   const counts = { correct: 0, typo: 0, wrong: 0, ...old.history?.[day] };
   counts[grade]++;
   state.history = { ...old.history, [day]: counts };
-  const name = channel(side);
-  progress[key] = name ? { ...forward, [name]: state } : state;
+  store(progress, deckId, wordId, side, state);
+}
+
+// The learner was right after all. Take back the recorded answer and record a correct one at the
+// same moment. "before" is the state of the word just before that answer.
+export function acceptAnswer(progress, deckId, wordId, side, { before, grade, at }) {
+  const state = readState(progress, deckId, wordId, side);
+  const day = dayKey(new Date(at));
+  const counts = state.history?.[day];
+  // The scores may have been erased in another tab. Then there is nothing to take back.
+  if (counts?.[grade]) {
+    store(progress, deckId, wordId, side, {
+      ...state, box: before.box, nextDue: before.nextDue,
+      history: { ...state.history, [day]: { ...counts, [grade]: counts[grade] - 1 } }
+    });
+  }
+  record(progress, deckId, wordId, side, 'correct', at);
 }
 
 export function statistics(words, stateFor, now = new Date()) {

@@ -892,3 +892,46 @@ test('every special letter in the bundled answers can be typed with the arrow ke
   }
   assert.deepEqual([...missing], []);
 });
+
+test('accepting an answer gives the same scores as a correct answer at that moment', async () => {
+  const { acceptAnswer } = await import('./trainer.js');
+  const yesterday = { '2026-07-11': { correct: 2, typo: 0, wrong: 1 } };
+  const starts = {
+    'new word': {},
+    'due word': { 'd:w': { box: 5, nextDue: now - 1, history: yesterday, reverse: { box: 3, nextDue: 0 }, listen: { box: 4, nextDue: 9 } } },
+    'word that is not due': { 'd:w': { box: 5, nextDue: now + 9, reverse: { box: 3, nextDue: now + 9 }, listen: { box: 4, nextDue: now + 9 } } }
+  };
+  for (const [name, start] of Object.entries(starts)) for (const side of [false, true, 'listen']) for (const grade of ['typo', 'wrong']) {
+    const expected = structuredClone(start), progress = structuredClone(start);
+    record(expected, 'd', 'w', side, 'correct', now);
+    const before = readState(progress, 'd', 'w', side);
+    record(progress, 'd', 'w', side, grade, now);
+    acceptAnswer(progress, 'd', 'w', side, { before, grade, at: now });
+    assert.deepEqual(progress, expected, `${name}, ${side}, ${grade}`);
+    assert.deepEqual(validateProgress(progress), progress);
+  }
+});
+
+test('accepting an answer leaves other answers alone, also when the scores were erased meanwhile', async () => {
+  const { acceptAnswer } = await import('./trainer.js');
+  const answer = { before: { box: 1, nextDue: 0 }, grade: 'wrong', at: now };
+  const progress = {};
+  for (let i = 0; i < 3; i++) record(progress, 'd', 'w', false, 'wrong', now);
+  acceptAnswer(progress, 'd', 'w', false, answer);
+  assert.deepEqual(progress['d:w'].history[dayKey(today)], { correct: 1, typo: 0, wrong: 2 });
+  const erased = {};
+  acceptAnswer(erased, 'd', 'w', false, answer);
+  assert.deepEqual(erased['d:w'].history[dayKey(today)], { correct: 1, typo: 0, wrong: 0 });
+});
+
+test('an accepted word does not come back in the round', async () => {
+  const { unqueue } = await import('./trainer.js');
+  const [a, b, c, d, e] = 'abcde'.split('').map(id => ({ id }));
+  const round = { words: [a, b, c, d, e], results: [{ word: a, grade: 'wrong', repeat: false }] };
+  requeue(round, a);
+  unqueue(round, a);
+  assert.deepEqual(round.words, [a, b, c, d, e]);
+  // Without a planned repeat there is nothing to remove, not even the answered card.
+  unqueue(round, a);
+  assert.deepEqual(round.words, [a, b, c, d, e]);
+});
