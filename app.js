@@ -2,7 +2,7 @@ import {
   LANGUAGES, AUDIO_MODES, languageName, clue, dailyTotals, goalStreak, dayKey, sides, listening, spokenText,
   practiceModes, exerciseFor, gradeInput, readState, record, makeRound, mixedRound, combinedState, requeue, summarize, statistics
 } from './trainer.js';
-import { PROGRESS, CUSTOM, COVER_LIMIT, LINK_PREFIX, lessonLink, readLessonLink, newId, validateProgress, validateDeck, parseDeck, parseTable, makeDeckSearch, saveDeck } from './data.js';
+import { PROGRESS, CUSTOM, COVER_LIMIT, LINK_PREFIX, lessonLink, readLessonLink, newId, validateProgress, validateDeck, decodeText, parseDeck, parseTable, makeDeckSearch, saveDeck } from './data.js';
 
 const el = id => document.getElementById(id);
 const all = selector => Array.from(document.querySelectorAll(selector));
@@ -81,6 +81,30 @@ function persist(key, value) {
     message('Opslaan lukt niet. Controleer of je browser ruimte heeft en lokale opslag toestaat.');
     return false;
   }
+}
+
+// Another tab may have saved scores or lists since this one was opened. Read them again
+// before each change, so the change does not undo the work in the other tab.
+let unsaved = false;
+function latestProgress() {
+  // Scores that could not be saved exist only in this tab.
+  return unsaved ? progress : readStorage(PROGRESS, progress, validateProgress);
+}
+
+function latestLists() {
+  // Keep the same object for an unchanged list, because the screen refers to it.
+  return readStorage(CUSTOM, custom, checkLists).map(list =>
+    custom.find(old => old.id === list.id && JSON.stringify(old) === JSON.stringify(list)) || list);
+}
+
+function checkLists(data) {
+  return data.flatMap(list => {
+    try { return [validateDeck(list)]; }
+    catch {
+      locked.add(CUSTOM);
+      return [];
+    }
+  });
 }
 
 function preferences() {
@@ -343,8 +367,9 @@ function gradeWord(grade, input = '') {
   current.graded = true;
   // Only the first answer in a round moves the word between boxes.
   if (!current.repeat) {
+    progress = latestProgress();
     record(progress, deck.id, current.word.id, side(current.mode), grade);
-    persist(PROGRESS, progress);
+    unsaved = !persist(PROGRESS, progress);
   }
   round.results.push({ ...current, grade, input });
   if (grade !== 'correct') requeue(round, current.word);
@@ -650,7 +675,7 @@ function renderLibrary() {
     );
     if (local) buttons.append(action('', async () => {
       if (!await ask('Eigen lijst verwijderen?', `Je verwijdert “${list.title}” uit deze browser. Je scores blijven bewaard. Download de lijst eerst als je die wilt terugzetten.`, 'Verwijderen')) return;
-      const next = custom.filter(d => d !== list);
+      const next = latestLists().filter(d => d.id !== list.id);
       if (!persist(CUSTOM, next)) return;
       custom = next;
       if (deck === list) {
@@ -791,10 +816,11 @@ el('edit-form').onsubmit = async event => {
       type: list.type,
       book: el('list-book').value, cover: draft.cover
     };
-    const next = saveDeck(custom, data, editing ? list.id : null, bundled.map(d => d.id));
+    validateDeck(data);
     if (editing && list.items.some(old => !items.some(w => w.id === old.id)) &&
         !await ask('Woorden verwijderen?', 'De weggelaten woorden verdwijnen uit de lijst zodra je opslaat.', 'Opslaan')) return;
     if (editing && list === deck && !await canRestart()) return;
+    const next = saveDeck(latestLists(), data, editing ? list.id : null, bundled.map(d => d.id));
     if (!persist(CUSTOM, next)) return;
     custom = next;
     const saved = editing ? next.find(d => d.id === list.id) : next.at(-1);
@@ -864,7 +890,7 @@ el('upload-deck-file').onchange = async event => {
   event.target.value = '';
   if (!file) return;
   try {
-    const list = parseDeck(await file.text(), file.name);
+    const list = parseDeck(decodeText(await file.arrayBuffer()), file.name);
     openEditor(list, 'import');
   } catch (error) {
     message(error instanceof SyntaxError ? 'Dit is geen geldig JSON-bestand.' : error.message);
@@ -924,7 +950,7 @@ function renderStats() {
   };
 }
 
-el('export-btn').onclick = () => download(progress, 'taaltrainer-voortgang.json');
+el('export-btn').onclick = () => download(latestProgress(), 'taaltrainer-voortgang.json');
 el('import-btn').onclick = () => el('import-file').click();
 el('import-file').onchange = async event => {
   const file = event.target.files[0];
@@ -934,13 +960,15 @@ el('import-file').onchange = async event => {
     const imported = validateProgress(JSON.parse(await file.text()));
     if (!Object.keys(imported).length) throw new Error('Dit bestand bevat geen voortgang.');
     if (!await ask('Voortgang importeren?', 'Je huidige ronde stopt. De scores in het bestand vervangen de bijbehorende scores op dit apparaat. Andere woorden blijven behouden.', 'Importeren')) return;
-    const next = { ...progress };
+    const latest = latestProgress();
+    const next = { ...latest };
     for (const [key, state] of Object.entries(imported)) {
       // Legacy exports only contain the forward box and due date.
-      next[key] = { ...progress[key], ...state };
+      next[key] = { ...latest[key], ...state };
     }
     if (!persist(PROGRESS, next)) return;
     progress = next;
+    unsaved = false;
     startRound();
     renderStats();
     message('Voortgang geïmporteerd.', true);
@@ -950,9 +978,10 @@ el('import-file').onchange = async event => {
 };
 el('reset-btn').onclick = async () => {
   if (!await ask('Opnieuw beginnen?', `Je wist alle scores van “${deckTitle(deck)}” voor alle oefenvormen. De woorden blijven staan.`, 'Voortgang wissen')) return;
-  const next = Object.fromEntries(Object.entries(progress).filter(([key]) => !key.startsWith(deck.id + ':')));
+  const next = Object.fromEntries(Object.entries(latestProgress()).filter(([key]) => !key.startsWith(deck.id + ':')));
   if (!persist(PROGRESS, next)) return;
   progress = next;
+  unsaved = false;
   startRound();
   renderStats();
   message('De voortgang voor deze lijst is gewist.', true);
@@ -1032,13 +1061,7 @@ async function offlineStatus() {
 async function init() {
   offlineStatus();
   progress = readStorage(PROGRESS, {}, validateProgress);
-  custom = readStorage(CUSTOM, [], data => data.flatMap(list => {
-    try { return [validateDeck(list)]; }
-    catch {
-      locked.add(CUSTOM);
-      return [];
-    }
-  }));
+  custom = readStorage(CUSTOM, [], checkLists);
   const settings = readStorage(PREFERENCES, {}, v => v && typeof v === 'object' ? v : {});
   mode = typeof settings.mode === 'string' && Object.hasOwn(MODES, settings.mode) ? settings.mode : 'type';
   if ([10, 20, 30].includes(settings.limit)) limit = settings.limit;
