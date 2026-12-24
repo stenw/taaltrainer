@@ -54,6 +54,12 @@ Met **Luister** hoor je de uitspraak opnieuw en met **Langzaam** op een lager te
 
 De luisteroefeningen gebruiken altijd de vreemde taal van de lijst, ook als je de vertaalrichting omdraait. Bij eigen woordenlijsten is dit de taal van de tweede kolom. Grammaticalijsten bieden **Typen**, **Kaartjes**, **Meerkeuze** en **Gemengd**.
 
+### Letters met accenten
+
+Typ de gewone letter en druk op de pijltoets ↑. Zo maak je zonder muis van een `a` een `ä` en van een `s` een `ß`. Druk vaker voor andere accenten, bijvoorbeeld `e`, `é`, `è`, `ê` en `ë` in het Frans. Met ↓ ga je een stap terug. De app biedt alleen letters aan die bij de taal van het antwoord horen. De toetsen werken bij alle oefenvormen waarin je typt en bij het bewerken van een lijst. Op een telefoon houd je de letter ingedrukt.
+
+Accenten zijn niet verplicht. `ae`, `oe`, `ue` en `ss` tellen in het Duits ook als goed, en in het Frans mag je accenten weglaten.
+
 ### Voortgang
 
 - **Typen**, **Kaartjes**, **Meerkeuze** en **Invullen** delen je voortgang per vertaalrichting. **Dictee** behoudt je vroegere scores voor **Luisteren**. De nieuwe luisteroefening met vertalen heeft een eigen score.

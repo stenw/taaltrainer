@@ -66,6 +66,32 @@ export function normalize(text, lang) {
   return value.replace(/\p{P}/gu, '').replace(/\s+/g, ' ').trim();
 }
 
+// Each letter with its accents, most used first. The up arrow walks through them and then returns
+// to the plain letter.
+const ACCENTS = {
+  nl: ['eëéè', 'iï', 'oöó', 'uü', 'aá'],
+  de: ['aä', 'oö', 'uü', 'sß'],
+  fr: ['eéèêë', 'aàâ', 'uùûü', 'iîï', 'oôœ', 'cç'],
+  es: ['aá', 'eé', 'ií', 'oó', 'uúü', 'nñ'],
+  it: ['eèé', 'aà', 'iì', 'oò', 'uù'],
+  pt: ['aãáâà', 'eéê', 'ií', 'oõóô', 'uú', 'cç']
+};
+
+export function accents(lang) {
+  return ACCENTS[lang.toLowerCase().split('-')[0]] || [];
+}
+
+// Returns the next (step 1) or previous (step -1) form of a letter, or '' if it has no accents.
+export function otherAccent(letter, lang, step = 1) {
+  const lower = letter.toLowerCase();
+  const forms = letter && accents(lang).find(series => series.includes(lower));
+  if (!forms) return '';
+  const next = forms.at((forms.indexOf(lower) + step) % forms.length);
+  if (letter === lower) return next;
+  // The usual capital of ß is SS, which is no longer one letter.
+  return next === 'ß' ? 'ẞ' : next.toUpperCase();
+}
+
 function spellings(text, lang) {
   // A hyphen or apostrophe may be omitted or replaced with a space.
   return [normalize(text, lang), normalize(text.replace(/[\p{Pd}'’]/gu, ' '), lang)];

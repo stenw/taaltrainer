@@ -125,7 +125,7 @@ export async function launch() {
   const browser = await connect(endpoint);
 
   // Every page gets its own empty storage, so tests cannot influence each other.
-  async function open({ storage = {}, speech = true, path = '', width = 1100, height = 900, shared } = {}) {
+  async function open({ storage = {}, speech = true, path = '', width = 1100, height = 900, touch = false, shared } = {}) {
     const browserContextId = shared?.context ?? (await browser.send('Target.createBrowserContext')).browserContextId;
     const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank', browserContextId });
     const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true });
@@ -141,6 +141,7 @@ export async function launch() {
     await send('Page.enable');
     await send('Runtime.enable');
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 700 });
+    if (touch) await send('Emulation.setTouchEmulationEnabled', { enabled: true });
     await send('Page.addScriptToEvaluateOnNewDocument', {
       source: `(${prepare})(${JSON.stringify({ storage: shared ? {} : storage, speech })})`
     });
@@ -189,9 +190,12 @@ export async function launch() {
         await run(s => { const input = document.querySelector(s); input.focus(); input.select(); }, selector);
         await send('Input.insertText', { text: value });
       },
+      // Types at the cursor, without replacing what is already there.
+      insert: value => send('Input.insertText', { text: value }),
       async press(key) {
-        const code = key === 'Enter' ? 13 : key.charCodeAt(0);
-        const press = { key, windowsVirtualKeyCode: code, text: key === 'Enter' ? '\r' : key };
+        const special = { Enter: [13, '\r'], ArrowUp: [38], ArrowDown: [40] }[key];
+        const [code, text] = special || [key.charCodeAt(0), key];
+        const press = { key, windowsVirtualKeyCode: code, text };
         await send('Input.dispatchKeyEvent', { type: 'keyDown', ...press });
         await send('Input.dispatchKeyEvent', { type: 'keyUp', ...press, text: undefined });
       },

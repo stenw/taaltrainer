@@ -1,6 +1,6 @@
 import {
   LANGUAGES, AUDIO_MODES, languageName, clue, dailyTotals, goalStreak, dayKey, sides, listening, spokenText,
-  practiceModes, exerciseFor, gradeInput, readState, record, makeRound, mixedRound, combinedState, requeue, summarize, statistics
+  accents, otherAccent, practiceModes, exerciseFor, gradeInput, readState, record, makeRound, mixedRound, combinedState, requeue, summarize, statistics
 } from './trainer.js';
 import { PROGRESS, CUSTOM, COVER_LIMIT, LINK_PREFIX, lessonLink, readLessonLink, newId, validateProgress, validateDeck, decodeText, parseDeck, parseTable, makeDeckSearch, saveDeck } from './data.js';
 
@@ -323,6 +323,12 @@ function nextWord(focus = true) {
   text('type-hint', audio ? 'Niet goed verstaan? Tik nog een keer op Luister of kies Langzaam.' :
     gap ? `Je mag ook de hele vertaling in het ${name} typen.` :
     (!reverse && deck.hint) || hints[answer.lang] || 'Hoofdletters en leestekens tellen niet mee.');
+  // Dutch answers rarely need an accent, so the keys work there without being explained.
+  const letters = answer.lang === 'nl' ? [] : accents(answer.lang);
+  const examples = new Intl.ListFormat('nl', { type: 'disjunction' }).format(letters.map(forms => forms[1]));
+  text('accent-hint', `Druk na een letter op ↑ voor ${examples}.` +
+    (letters.some(forms => forms.length > 2) ? ' Druk vaker voor andere accenten.' : ''));
+  show('accent-hint', !options && letters.length);
   show('prompt-line', !audio);
   show('listen-area', audio);
   show('typing', exercise !== 'card');
@@ -527,6 +533,28 @@ window.addEventListener('keydown', event => {
     event.preventDefault();
     button.click();
   }
+});
+
+function inputLanguage(input) {
+  if (input.id === 'answer-input') return input.lang;
+  if (!input.closest?.('.word-editor')) return '';
+  return { prompt: el('source').value, answer: el('target').value }[input.name] || '';
+}
+
+// The up and down arrows change the letter before the cursor: a becomes ä, e becomes é, è, ê.
+window.addEventListener('keydown', event => {
+  const input = event.target;
+  if (!['ArrowUp', 'ArrowDown'].includes(event.key) || event.isComposing ||
+      event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+  const lang = inputLanguage(input);
+  const at = input.selectionStart;
+  if (!lang || !at || at !== input.selectionEnd) return;
+  const letter = otherAccent(input.value[at - 1], lang, event.key === 'ArrowUp' ? 1 : -1);
+  if (!letter) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  input.setRangeText(letter, at - 1, at, 'end');
+  input.dispatchEvent(new Event('input', { bubbles: true }));
 });
 
 function download(value, name) {

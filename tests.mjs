@@ -862,3 +862,33 @@ test('a lesson link still opens with text around it or broken over lines', async
     assert.deepEqual(await readLessonLink(text), lesson, text);
   }
 });
+
+test('the arrow keys walk through the accents of a letter, most used first', async () => {
+  const { otherAccent } = await import('./trainer.js');
+  const walk = (letter, lang, steps, step = 1) => {
+    let shown = letter;
+    for (let i = 0; i < steps; i++) { letter = otherAccent(letter, lang, step); shown += letter; }
+    return shown;
+  };
+  assert.equal(walk('a', 'de', 2), 'aäa');
+  assert.equal(walk('s', 'de-DE', 2), 'sßs');
+  assert.equal(walk('e', 'fr', 5), 'eéèêëe');
+  assert.equal(walk('e', 'fr', 5, -1), 'eëêèée');
+  assert.equal(walk('O', 'fr', 3), 'OÔŒO');
+  assert.equal(walk('S', 'de', 2), 'SẞS');
+  for (const [letter, lang] of [['b', 'de'], ['e', 'de'], ['a', 'en'], ['a', 'sv'], [' ', 'fr'], ['', 'fr']]) {
+    assert.equal(otherAccent(letter, lang), '', `${letter} ${lang}`);
+  }
+});
+
+test('every special letter in the bundled answers can be typed with the arrow keys', async () => {
+  const { otherAccent } = await import('./trainer.js');
+  const missing = new Set();
+  for (const deck of lists) for (const word of deck.items) for (const letter of word.answer.normalize('NFC')) {
+    if (!/\p{L}/u.test(letter) || /[a-z]/i.test(letter)) continue;
+    let typed = letter;
+    for (let i = 0; i < 6 && typed && !/[a-z]/i.test(typed); i++) typed = otherAccent(typed, deck.toLang);
+    if (!/^[a-z]$/i.test(typed)) missing.add(`${deck.toLang} ${letter}`);
+  }
+  assert.deepEqual([...missing], []);
+});
