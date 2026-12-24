@@ -60,7 +60,7 @@ De luisteroefeningen gebruiken altijd de vreemde taal van de lijst, ook als je d
 - In **Gemengd** telt elk antwoord mee voor de oefenvorm die je kreeg. Je ziet de resultaten van de gekozen vertaalrichting en de beschikbare luisteroefeningen samen. Een woord is geleerd als je het bij al die onderdelen beheerst.
 - De app gebruikt herhaling met tussenpozen. Elk woord zit in een vak. Een goed antwoord op een woord dat aan de beurt is, schuift het één vak op. Het woord komt dan terug na 4 uur, 1 dag, 3 dagen, 1 week, 2 weken, 1 maand en daarna steeds na 2 maanden. Vanaf vak 4 telt het woord als geleerd.
 - Een goed antwoord op een woord dat nog niet aan de beurt is, verandert niets aan het vak. Zo schuiven woorden niet maanden vooruit als je dezelfde lijst op één dag vaak oefent.
-- Een kleine spelfout laat het woord in hetzelfde vak. Een fout antwoord zet het terug in vak 1. In beide gevallen is het woord meteen weer aan de beurt.
+- Een kleine spelfout, zoals een vergeten umlaut, laat het woord in hetzelfde vak. Typ je een ander woord uit de lijst, zoals *juli* bij *juni*, dan is het antwoord fout. Een fout antwoord zet het terug in vak 1. In beide gevallen is het woord meteen weer aan de beurt.
 - Een woord dat je fout of met een spelfout beantwoordt, komt in dezelfde ronde drie kaartjes later nog een keer terug, hooguit twee keer. Die herhalingen tellen niet mee voor je score of je vak.
 - De voortgang staat per apparaat en per browser in de lokale opslag, ook voor geïmporteerde lijsten en lesbestanden. Er gaat niets naar GitHub of een server.
 - Kies een **Dagdoel** van 10, 20, 50 of 100 antwoorden. Onder de oefening zie je hoeveel je vandaag al hebt gedaan, over alle lijsten samen, en hoeveel dagen op rij je het doel haalde.
@@ -143,10 +143,18 @@ Gebruik `/` tussen gelijkwaardige antwoorden. Noem een bestand naar boek en les,
 
 ## Controleren en publiceren
 
-Voer de automatische controles uit met een recente versie van Node.js (getest met 24).
+Voer de automatische controles uit met een recente versie van Node.js (vanaf 22). Je hoeft niets te installeren met npm.
 
 ```powershell
 node --test tests.mjs
 ```
+
+Dit controleert het nakijken, de herhaling, de woordenlijsten, het importeren en het offline opslaan. De schermen test je apart. Daarvoor heb je Chrome of Edge nodig.
+
+```powershell
+node --test tests-ui.mjs
+```
+
+De tweede test opent de app in een onzichtbare browser met een leeg profiel, en klikt en typt daarin zoals een gebruiker. Je eigen lijsten en scores blijven buiten schot. Staat je browser op een ongewone plek, zet het pad dan in de omgevingsvariabele `CHROME_PATH`. De aansturing van de browser staat in `tests-browser.mjs`.
 
 Publiceer de app als statische bestanden via HTTPS. Neem `index.html`, `app.js`, `trainer.js`, `data.js`, `sw.js`, `manifest.json`, `icons.svg`, `logo.svg`, `landscape.svg`, `decks.json` en de map `decks/` mee. Verhoog bij wijzigingen de versie van `CACHE_NAME` in `sw.js` en voeg nieuwe appbestanden toe aan `SHELL`. De serviceworker leest de namen van de woordenlijsten uit `decks.json`.
