@@ -601,3 +601,80 @@ ui('a CSV that Excel saved in the Windows character set keeps its umlauts',
     await page.until(() => !document.getElementById('editor').hidden);
     assert.equal(await page.run(() => document.querySelector('[name=answer]').value), 'der Schlüssel');
   });
+
+const accents = own([{ id: 'key', prompt: 'de sleutel', answer: 'der Schlüssel' }]);
+const value = (page, selector = '#answer-input') => page.run(s => document.querySelector(s).value, selector);
+
+ui('the up arrow puts an accent on the letter before the cursor', { storage: { [CUSTOM]: [accents], [SETTINGS]: { id: 'eigen' } } }, async page => {
+  assert.equal(await page.visible('#accent-hint'), true);
+  assert.equal(await page.text('#accent-hint'), 'Druk na een letter op ↑ voor ä, ö, ü of ß.');
+  await page.type('#answer-input', 'der Schlu');
+  await page.press('ArrowUp');
+  await page.insert('ssel');
+  assert.equal(await value(page), 'der Schlüssel');
+  // Halfway the word, the cursor stays where it was.
+  await page.run(() => document.getElementById('answer-input').setSelectionRange(9, 9));
+  await page.press('ArrowUp');
+  await page.insert('X');
+  assert.equal(await value(page), 'der SchluXssel');
+  await page.type('#answer-input', 'der Schlu');
+  await page.press('ArrowDown');
+  await page.insert('ssel');
+  await page.press('Enter');
+  assert.equal(await page.text('#feedback-title'), 'Goed!');
+});
+
+ui('French accents follow each other, and a letter without accents stays', { storage: { [SETTINGS]: { id: 'food-fr' } } }, async page => {
+  assert.match(await page.text('#accent-hint'), /^Druk na een letter op ↑ voor é, .* ç\. Druk vaker voor andere accenten\.$/);
+  await page.type('#answer-input', 'e');
+  const seen = [];
+  for (const key of ['ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowDown']) { await page.press(key); seen.push(await value(page)); }
+  assert.deepEqual(seen, ['é', 'è', 'ê', 'è']);
+  await page.type('#answer-input', 'b');
+  await page.press('ArrowUp');
+  assert.equal(await value(page), 'b');
+  // With a selection the arrow only moves the cursor.
+  await page.type('#answer-input', 'cle');
+  await page.run(() => document.getElementById('answer-input').setSelectionRange(1, 3));
+  await page.press('ArrowUp');
+  assert.equal(await value(page), 'cle');
+  // English has no accents, so there is nothing to explain.
+  await page.choose('#deck-select', 'food-en');
+  await page.until(() => document.getElementById('deck-info').textContent.includes('Engels'));
+  assert.equal(await page.visible('#accent-hint'), false);
+});
+
+ui('the list editor uses the language of each column and notices the change', withAnimals(), async page => {
+  await page.click('[data-page=library]');
+  await page.click('.tile .actions button:nth-child(2)');
+  assert.equal(await page.visible('#editor-accents'), true);
+  await page.type('[name=prompt]', 's');
+  await page.press('ArrowUp');
+  assert.equal(await value(page, '[name=prompt]'), 's');
+  await page.choose('#target', 'fr');
+  await page.run(() => { const input = document.querySelector('[name=answer]'); input.value = 'c'; input.focus(); });
+  await page.press('ArrowUp');
+  assert.equal(await value(page, '[name=answer]'), 'ç');
+});
+
+ui('an accent alone counts as a change to the list', withAnimals(), async page => {
+  await page.click('[data-page=library]');
+  await page.click('.tile .actions button:nth-child(2)');
+  // "die Kuh" is the third word; put the cursor after its u.
+  await page.run(() => {
+    const input = document.querySelectorAll('[name=answer]')[2];
+    input.focus();
+    input.setSelectionRange(6, 6);
+  });
+  await page.press('ArrowUp');
+  await page.click('#cancel-edit');
+  assert.equal(await page.answer(false), 'Zonder opslaan stoppen?');
+  await page.click('#edit-form [type=submit]');
+  await page.until(() => !document.getElementById('library').hidden);
+  assert.equal((await page.storage(CUSTOM))[0].items[2].answer, 'die Küh');
+});
+
+ui('a phone does not explain a key that it does not have', { ...withAnimals(), width: 390, height: 740, touch: true }, async page => {
+  assert.equal(await page.visible('#type-hint'), true);
+  assert.equal(await page.visible('#accent-hint'), false);
+});

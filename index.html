@@ -125,6 +125,9 @@
     #check-btn { padding-inline:20px }
     #skip { margin:6px auto 8px; font-size:.9rem }
     .hint { margin-top:8px; border-top:1px solid #e6ecf4; padding-top:17px; color:var(--muted); font-size:.835rem; display:flex; align-items:center; gap:8px; justify-content:center }
+    /* A phone has no arrow keys; there you hold the letter instead. */
+    @media (pointer:coarse) { .keys { display:none } }
+    #accent-hint { margin-top:7px; text-align:center; font-size:.835rem }
     .hint svg { width:18px; color:#aa6800 }
     #card-area { margin:12px 0 32px }
     .listen-area { display:flex; gap:10px; margin-top:16px; flex-wrap:wrap; justify-content:center }
@@ -398,6 +401,7 @@
             </form>
             <button class="bare" id="skip">Ik weet het niet</button>
             <div class="hint" id="hint"><svg class="icon" aria-hidden="true"><use href="./icons.svg#bulb"/></svg> <span id="type-hint"></span></div>
+            <p class="small keys" id="accent-hint" hidden></p>
           </div>
           <div id="card-area" hidden><button class="primary" id="show-answer-btn">Toon antwoord <svg class="icon" aria-hidden="true"><use href="./icons.svg#arrow"/></svg></button></div>
           <div id="response" hidden>
@@ -502,6 +506,7 @@
           </div>
         </div>
         <p class="small">Scheid meerdere goede antwoorden met een schuine streep (/). Je eigen lijsten blijven in deze browser.</p>
+        <p class="small keys" id="editor-accents">Druk na een letter op ↑ voor een accent, bijvoorbeeld van a naar ä of van e naar é. Druk vaker voor andere accenten. Dit volgt de taal van de kolom.</p>
         <div id="rows" class="stack"></div>
         <div class="actions"><button type="button" id="add-word"><svg class="icon" aria-hidden="true"><use href="./icons.svg#add"/></svg> Woord toevoegen</button></div>
         <div id="editor-footer">
