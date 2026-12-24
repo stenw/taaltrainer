@@ -57,16 +57,19 @@ export async function lessonLink(deck, address) {
 export async function readLessonLink(text) {
   const at = String(text).indexOf(LINK_PREFIX);
   if (at < 0) return null;
-  const code = String(text).slice(at + LINK_PREFIX.length).trim();
-  let data;
-  try {
-    const binary = atob(code.replace(/-/g, '+').replace(/_/g, '/'));
-    const bytes = await pipe(Uint8Array.from(binary, c => c.charCodeAt(0)), new DecompressionStream('deflate-raw'));
-    data = JSON.parse(new TextDecoder().decode(bytes));
-  } catch {
-    throw new Error('Deze leslink is onvolledig of beschadigd. Vraag een nieuwe link of kopieer hem opnieuw.');
+  const rest = String(text).slice(at + LINK_PREFIX.length);
+  // The link ends at the first other character, unless a mail program broke it over several lines.
+  for (const code of [rest.match(/^[\w-]*/)[0], rest.replace(/\s+/g, '')]) {
+    const data = await unpack(code).catch(() => null);
+    if (data) return validateDeck(data);
   }
-  return validateDeck(data);
+  throw new Error('Deze leslink is onvolledig of beschadigd. Vraag een nieuwe link of kopieer hem opnieuw.');
+}
+
+async function unpack(code) {
+  const binary = atob(code.replace(/-/g, '+').replace(/_/g, '/'));
+  const bytes = await pipe(Uint8Array.from(binary, c => c.charCodeAt(0)), new DecompressionStream('deflate-raw'));
+  return JSON.parse(new TextDecoder().decode(bytes));
 }
 
 export function validateDeck(data, title = 'Mijn lijst', defaultLang = 'de') {
@@ -130,11 +133,19 @@ function csvRows(text, delimiter) {
 // Without a comma, semicolon or tab, a pasted line may use " = " or a dash between the two sides.
 const SEPARATORS = [' = ', ' – ', ' — ', ' - '];
 
-function tableRows(text) {
-  const first = text.split('\n')[0].replace(/"(?:[^"]|"")*"/g, '');
+// "ja, graag = yes, please" holds commas but is not a table. A comma between two columns has no
+// space after it, or there is no other separator.
+function isPairs(lines) {
+  return lines.every(line => !line.includes(';') && line.includes(' = ')) ||
+    lines.every(line => !/;|,(?! )/.test(line) && SEPARATORS.some(s => line.includes(s)));
+}
+
+function tableRows(text, csv) {
+  const unquoted = text.split('\n').filter(line => line.trim()).map(line => line.replace(/"(?:[^"]|"")*"/g, ''));
+  const first = unquoted[0] || '';
   if (first.includes('\t')) return csvRows(text, '\t');
   const commas = first.split(',').length, semicolons = first.split(';').length;
-  if (commas > 1 || semicolons > 1) return csvRows(text, semicolons > commas ? ';' : ',');
+  if ((commas > 1 || semicolons > 1) && (csv || !isPairs(unquoted))) return csvRows(text, semicolons > commas ? ';' : ',');
   return text.split('\n').filter(line => line.trim()).map(line => {
     const separator = SEPARATORS.find(s => line.includes(s));
     if (!separator) return [line.trim()];
@@ -145,9 +156,9 @@ function tableRows(text) {
 
 // Reads a table of words: from a CSV file, or pasted from a spreadsheet, document or web page.
 // With swap, the foreign word is in the first column. A given category replaces a missing one.
-export function parseTable(text, { title = 'Mijn lijst', fromLang = 'nl', toLang = 'de', category = '', swap = false } = {}) {
+export function parseTable(text, { title = 'Mijn lijst', fromLang = 'nl', toLang = 'de', category = '', swap = false, csv = false } = {}) {
   text = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
-  const rows = tableRows(text);
+  const rows = tableRows(text, csv);
   const header = rows[0]?.map(s => s.toLowerCase()) || [];
   if ((header.includes('prompt') && header.includes('answer')) ||
       (header.includes('woord') && header.includes('vertaling'))) rows.shift();
@@ -162,10 +173,16 @@ export function parseTable(text, { title = 'Mijn lijst', fromLang = 'nl', toLang
   return validateDeck({ title, items, fromLang, toLang });
 }
 
+// Excel on Windows can save a CSV in the Windows character set instead of UTF-8.
+export function decodeText(bytes) {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+  catch { return new TextDecoder('windows-1252').decode(bytes); }
+}
+
 export function parseDeck(text, fileName, defaultLang = 'de') {
   const title = fileName.replace(/\.(csv|json)$/i, '');
   if (!/\.csv$/i.test(fileName)) return validateDeck(JSON.parse(text.replace(/^\uFEFF/, '').trim()), title, defaultLang);
-  return parseTable(text, { title, toLang: defaultLang });
+  return parseTable(text, { title, toLang: defaultLang, csv: true });
 }
 
 function validState(state) {

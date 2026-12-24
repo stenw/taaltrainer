@@ -228,6 +228,7 @@ function worker() {
     assert.ok(url.startsWith(scope));
     const name = url.slice(scope.length) || 'index.html';
     if (!status.online) throw new Error('Offline');
+    if (status.slow) return new Promise(() => {});
     return missing.has(name) ? new Response('Missing', { status: 404 }) : new Response(file(name));
   };
   const caches = {
@@ -730,4 +731,134 @@ test('a clue tells apart words that share a question, and a word hint is kept an
   assert.equal(clue(deck, item('hard'), true), '');
   assert.equal(clue(deck, item('perform'), true), '');
   assert.equal(clue({ ...deck, type: 'grammar' }, item('perform'), false), '');
+});
+
+test('page, scripts, icons and offline cache refer to things that exist', () => {
+  const html = file('index.html'), app = file('app.js'), icons = file('icons.svg');
+  const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]));
+  assert.equal(ids.size, [...html.matchAll(/\sid="/g)].length, 'Each id is used once');
+  const used = [...app.matchAll(/\b(?:el|show|text|metrics)\('([a-z-]+)'/g)].map(m => m[1]);
+  assert.ok(used.length > 100);
+  assert.deepEqual([...new Set(used)].filter(id => !ids.has(id)), []);
+  const symbols = [...html.matchAll(/icons\.svg#([a-z]+)/g), ...app.matchAll(/\bicon\('([a-z]+)'/g)].map(m => m[1]);
+  assert.deepEqual([...new Set(symbols)].filter(name => !icons.includes(`id="${name}"`)), []);
+  // A new app file that is missing from SHELL would only be noticed offline.
+  const shell = file('sw.js').match(/const SHELL = \[([^\]]+)\]/)[1];
+  const loaded = [...html.matchAll(/(?:src|href)="(\.\/[^"#]+)/g)].map(m => m[1]);
+  for (const script of ['app.js', 'trainer.js', 'data.js']) {
+    loaded.push(`./${script}`, ...[...file(script).matchAll(/from '(\.\/[^']+)'/g)].map(m => m[1]));
+  }
+  assert.deepEqual([...new Set(loaded)].filter(path => !shell.includes(`'${path}'`)), []);
+});
+
+test('the worker uses its copy when the server fails or takes too long', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { fire, get, missing, status } = worker();
+  await fire('install');
+  missing.add('app.js');
+  assert.equal(await (await get('app.js')).text(), file('app.js'));
+  status.slow = true;
+  const answer = get('trainer.js');
+  // Let the worker look in its cache and start the timer before time moves on.
+  for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.tick(4000);
+  assert.equal(await (await answer).text(), file('trainer.js'));
+});
+
+test('unknown languages, unequal answers and words that start the same', async () => {
+  const { clue, languageName } = await import('./trainer.js');
+  assert.equal(languageName('de-AT'), 'Duits');
+  assert.equal(languageName('sv'), 'SV');
+  const deck = validateDeck({ toLang: 'en', items: [
+    { id: 'a', prompt: 'de zon', answer: 'sun' }, { id: 'b', prompt: 'de zon', answer: 'sunshine' }
+  ] });
+  // "sun" is also how the other answer starts, so no letter can tell them apart.
+  assert.equal(clue(deck, deck.items[0], false), 'Dit woord heeft in deze lijst meer vertalingen.');
+  assert.match(clue(deck, deck.items[1], false), /„suns”/);
+});
+
+test('imported scores of any age keep working after an update', () => {
+  // The formats that older versions of the app have saved or exported.
+  const formats = {
+    'hotel-de:first': { box: 5, nextDue: 0 },
+    'hotel-de:directions': { box: 1, nextDue: 0, reverse: { box: 2, nextDue: 3 } },
+    'hotel-de:history': { box: 2, nextDue: 3, history: { '2026-01-31': { correct: 1, typo: 0, wrong: 2 } } },
+    'hotel-de:listening': { box: 1, nextDue: 0, listen: { box: 8, nextDue: 9 }, comprehension: { box: 3, nextDue: 4 } }
+  };
+  const copy = structuredClone(formats);
+  assert.deepEqual(validateProgress(formats), copy);
+  for (const word of ['first', 'directions', 'history', 'listening']) {
+    for (const side of [false, true, 'listen', 'comprehension']) {
+      const before = readState(formats, 'hotel-de', word, side).box;
+      record(formats, 'hotel-de', word, side, 'correct', now);
+      assert.equal(readState(formats, 'hotel-de', word, side).box, Math.min(8, before + 1), `${word} ${side}`);
+    }
+  }
+  assert.doesNotThrow(() => validateProgress(formats));
+});
+
+test('another word from the list is wrong, not a spelling mistake', () => {
+  const mixedUp = [];
+  for (const deck of lists.filter(d => d.type === 'words')) for (const reverse of [false, true]) {
+    for (const word of deck.items) {
+      const card = exerciseFor(deck, word, reverse, 'type');
+      for (const other of deck.items) {
+        const typed = spokenText(sides(deck, other, reverse).answer);
+        if (word !== other && gradeInput(typed, card) === 'typo') mixedUp.push(`${deck.id}: ${typed} for ${card.answer.text}`);
+      }
+    }
+  }
+  assert.deepEqual(mixedUp, []);
+  const deck = validateDeck({ toLang: 'en', items: [
+    { prompt: 'de hand', answer: 'the hand' }, { prompt: 'de tand', answer: 'the tooth' },
+    { prompt: 'de ober', answer: 'the waiter' }, { prompt: 'het water', answer: 'the water' },
+    { prompt: 'de kleur', answer: 'the color' }, { prompt: 'de kleur', answer: 'the colour' }
+  ] });
+  const [hand, , , water, color] = deck.items;
+  const gap = exerciseFor(deck, hand, true, 'gap');
+  assert.equal(gap.gap.missing, 'hand');
+  assert.equal(gradeInput('tand', gap), 'wrong');
+  assert.equal(gradeInput('hamd', gap), 'typo');
+  const months = validateDeck({ items: [{ prompt: 'juni', answer: 'Juni' }, { prompt: 'juli', answer: 'Juli' }] });
+  const june = exerciseFor(months, months.items[0], false, 'gap');
+  assert.equal(june.gap.missing, 'uni');
+  assert.equal(gradeInput('uli', june), 'wrong');
+  assert.equal(gradeInput('the waiter', exerciseFor(deck, water, false, 'listen')), 'wrong');
+  assert.equal(gradeInput('the watter', exerciseFor(deck, water, false, 'listen')), 'typo');
+  assert.equal(gradeInput('de tand', exerciseFor(deck, hand, false, 'comprehension')), 'wrong');
+  // Two cards with the same question: the other answer is not a mix-up of meanings.
+  assert.equal(gradeInput('the colour', exerciseFor(deck, color, false, 'type')), 'typo');
+});
+
+test('leaving out umlaut dots is a spelling mistake, however many there are', () => {
+  assert.equal(evaluate('die Brucke', 'die Brücke', 'de'), 'typo');
+  assert.equal(evaluate('das Fruhstuck', 'das Frühstück', 'de'), 'typo');
+  assert.equal(evaluate('das Fruehstuck', 'das Frühstück', 'de'), 'typo');
+  assert.equal(evaluate('uber die Brucke für Fussganger', 'über die Brücke für Fußgänger', 'de'), 'typo');
+  assert.equal(evaluate('der Fruhstuck', 'das Frühstück', 'de'), 'wrong');
+  assert.equal(evaluate('das Fruhstuck', 'das Frühstück', 'de', true), 'wrong');
+  assert.equal(evaluate('blau neu', 'blaue neue', 'de'), 'wrong');
+});
+
+test('pasted lines with = or a dash may contain commas', () => {
+  const pairs = text => parseTable(text, { toLang: 'en' }).items.map(w => [w.prompt, w.answer]);
+  assert.deepEqual(pairs('de hond = the dog\nja, graag = yes, please'), [['de hond', 'the dog'], ['ja, graag', 'yes, please']]);
+  assert.deepEqual(pairs('nee, bedankt = no thanks'), [['nee, bedankt', 'no thanks']]);
+  assert.deepEqual(pairs('ja, graag - yes, please\n\nde hond – the dog'), [['ja, graag', 'yes, please'], ['de hond', 'the dog']]);
+  // A real table stays a table, also when a cell holds a dash.
+  const table = text => parseTable(text).items.map(w => [w.category, w.prompt, w.answer]);
+  assert.deepEqual(table('Unit 1 - A,de hond,der Hund'), [['Unit 1 - A', 'de hond', 'der Hund']]);
+  assert.deepEqual(table('Unit 1 - A;ja, graag;gern'), [['Unit 1 - A', 'ja, graag', 'gern']]);
+  assert.deepEqual(table('de hond, der Hund'), [['Algemeen', 'de hond', 'der Hund']]);
+  assert.equal(parseDeck('Unit 1 - A, de hond, der Hund', 'les.csv').items[0].category, 'Unit 1 - A');
+});
+
+test('a lesson link still opens with text around it or broken over lines', async () => {
+  const { lessonLink, readLessonLink } = await import('./data.js');
+  const lesson = validateDeck({ id: 'les', items: [{ prompt: 'ja', answer: 'ja' }] });
+  const link = await lessonLink(lesson, 'https://example.org/app/');
+  const broken = link.slice(0, -20) + '\r\n' + link.slice(-20);
+  for (const text of [`Hier is de les: ${link}.`, `${link}\nVeel succes!`, `<${link}>`, `${link} Groetjes`, broken]) {
+    assert.deepEqual(await readLessonLink(text), lesson, text);
+  }
 });

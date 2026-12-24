@@ -118,8 +118,31 @@ export function evaluate(input, text, lang, strict = false) {
   const options = alternatives(text, lang);
   const typed = lang === 'nl' && text.includes('(') ? withoutHint(input, lang) : input;
   if (spellings(typed, lang).some(variant => options.includes(variant))) return 'correct';
-  if (!strict && options.some(answer => minorTypo(actual, answer))) return 'typo';
-  return 'wrong';
+  if (strict) return 'wrong';
+  const umlauts = lang.split('-')[0] === 'de' && /[äöü]/i.test(text.normalize('NFC'));
+  return options.some(answer => minorTypo(actual, answer) ||
+    (umlauts && withoutDots(actual) === withoutDots(answer))) ? 'typo' : 'wrong';
+}
+
+// Normalized text has ae, oe and ue for ä, ö and ü. Leaving out the dots gives a, o and u.
+function withoutDots(value) { return value.replace(/([aou])e/g, '$1'); }
+
+const ARTICLE = '(?:de|het|een|der|die|das|ein|eine|le|la|les|un|une|des|l|the|a|an|to)';
+
+// The answers to every other question in the list, with and without their article. Typing one of
+// these means mixing up two words, even if they differ by one letter, such as juni and juli.
+function otherAnswers(deck, word, reverse) {
+  const { question, answer } = sides(deck, word, reverse);
+  const asked = new Set(alternatives(question.text, question.lang));
+  const found = new Set();
+  for (const other of deck.items) {
+    const pair = sides(deck, other, reverse);
+    if (other === word || alternatives(pair.question.text, question.lang).some(value => asked.has(value))) continue;
+    for (const value of alternatives(pair.answer.text, answer.lang)) {
+      found.add(value).add(value.replace(new RegExp(`^${ARTICLE} `), ''));
+    }
+  }
+  return found;
 }
 
 function shuffled(items, random) {
@@ -164,7 +187,7 @@ export function makeGap(answer, random = Math.random) {
   const phrase = spokenText(answer).normalize('NFC');
   const tokens = [...phrase.matchAll(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:[-‑][\p{L}\p{M}\p{N}]+)*/gu)];
   if (!tokens.length) return null;
-  const content = tokens.filter(([part]) => !/^(?:de|het|een|der|die|das|ein|eine|le|la|les|un|une|des|l|the|a|an|to)$/i.test(part));
+  const content = tokens.filter(([part]) => !new RegExp(`^${ARTICLE}$`, 'i').test(part));
   const pool = content.length ? content : tokens;
   const long = pool.filter(([part]) => part.length >= 4);
   const candidates = long.length ? long : pool;
@@ -176,10 +199,12 @@ export function makeGap(answer, random = Math.random) {
 }
 
 export function exerciseFor(deck, word, reverse, mode, random = Math.random) {
-  if (AUDIO_MODES.includes(mode)) {
-    return { mode, ...listening(deck, word, mode === 'comprehension') };
-  }
-  const card = sides(deck, word, reverse);
+  const audio = AUDIO_MODES.includes(mode);
+  // Dictation asks for the foreign word and comprehension for its meaning, whatever the direction.
+  const backwards = audio ? mode === 'comprehension' : reverse;
+  const isOther = value => otherAnswers(deck, word, backwards).has(value);
+  if (audio) return { mode, ...listening(deck, word, backwards), isOther };
+  const card = { ...sides(deck, word, reverse), isOther };
   if (mode === 'choice') {
     const options = choiceOptions(deck, word, reverse, random);
     if (options.length > 1) return { ...card, mode, options };
@@ -193,7 +218,15 @@ export function exerciseFor(deck, word, reverse, mode, random = Math.random) {
   return { ...card, mode };
 }
 
-export function gradeInput(input, { mode, answer, gap }, strict = false) {
+export function gradeInput(input, exercise, strict = false) {
+  const { answer, gap, isOther } = exercise;
+  const grade = compare(input, exercise, strict);
+  if (grade !== 'typo' || !isOther) return grade;
+  const typed = gap ? [input, gap.before + input + gap.after] : [input];
+  return typed.some(text => isOther(normalize(text, answer.lang))) ? 'wrong' : grade;
+}
+
+function compare(input, { mode, answer, gap }, strict) {
   // A synonym is a valid translation, but is not what the learner heard in dictation.
   if (mode === 'listen') return evaluate(input, spokenText(answer), answer.lang, strict);
   const full = evaluate(input, answer.text, answer.lang, strict);
