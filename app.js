@@ -1,5 +1,8 @@
-import { LANGUAGES, languageName, clue, dailyTotals, goalStreak, dayKey, sides, listening, withoutHint, evaluate, readState, record, makeRound, requeue, summarize, statistics } from './trainer.js';
-import { PROGRESS, CUSTOM, COVER_LIMIT, LINK_PREFIX, lessonLink, readLessonLink, newId, validateProgress, validateDeck, parseDeck, parseTable, saveDeck } from './data.js';
+import {
+  LANGUAGES, AUDIO_MODES, languageName, clue, dailyTotals, goalStreak, dayKey, sides, listening, spokenText,
+  practiceModes, exerciseFor, gradeInput, readState, record, makeRound, mixedRound, combinedState, requeue, summarize, statistics
+} from './trainer.js';
+import { PROGRESS, CUSTOM, COVER_LIMIT, LINK_PREFIX, lessonLink, readLessonLink, newId, validateProgress, validateDeck, parseDeck, parseTable, makeDeckSearch, saveDeck } from './data.js';
 
 const el = id => document.getElementById(id);
 const all = selector => Array.from(document.querySelectorAll(selector));
@@ -11,8 +14,11 @@ const PREFERENCES = 'taaltrainer_settings_v1';
 let bundled = [], custom = [], deck, progress = {}, page, round, current, draft;
 let category = '', reverse = false, mode = 'type', limit = 10, goal = 20;
 const locked = new Set();
-const MODES = { type: 'Typen', card: 'Kaartjes', listen: 'Luisteren' };
-const speechAvailable = Boolean(window.speechSynthesis);
+const MODES = {
+  type: 'Typen', card: 'Kaartjes', choice: 'Meerkeuze', gap: 'Invullen',
+  comprehension: 'Luisteren', listen: 'Dictee', mixed: 'Gemengd'
+};
+const speechAvailable = Boolean(window.speechSynthesis && window.SpeechSynthesisUtterance);
 const displayText = value => value.replace(/ +([?!:;])/g, '\u00a0$1');
 
 function element(tag, className = '', value = '') {
@@ -96,49 +102,65 @@ function lang(code) {
   return label;
 }
 
-function renderDirections() {
-  const { question, answer } = sides(deck, deck.items[0], reverse);
-  el('mode-listen').disabled = grammar() || !speechAvailable;
-  el('mode-listen').title = !speechAvailable ? 'Deze browser kan geen woorden voorlezen' :
-    grammar() ? 'Luisteren werkt alleen met woordenlijsten' : 'Luister naar het woord en typ wat je hoort';
-  all('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === activeMode()));
-  for (const id of ['direction', 'stats-direction']) {
-    const button = el(id);
-    button.disabled = grammar() || listen();
-    if (listen()) {
-      const heard = sides(deck, deck.items[0], false).answer;
-      button.replaceChildren(lang(heard.lang), element('span', '', 'Luisteren'));
-      button.setAttribute('aria-label', `${languageName(heard.lang)} luisteren`);
-      continue;
-    }
-    if (id === 'direction') button.parentElement.hidden = grammar() || listen();
-    if (grammar()) {
-      button.replaceChildren(lang(answer.lang), element('span', '', 'Grammatica'));
-      button.setAttribute('aria-label', `Grammatica ${languageName(answer.lang)}`);
-      continue;
-    }
-    button.replaceChildren(lang(question.lang), icon('swap'), lang(answer.lang));
-    button.setAttribute('aria-label', `${languageName(question.lang)} naar ${languageName(answer.lang)}. Richting omdraaien`);
-  }
-  const short = code => code.toUpperCase();
-  el('mobile-options').querySelector('span').textContent =
-    `${grammar() ? short(answer.lang) + ' grammatica' : listen() ? short(sides(deck, deck.items[0], false).answer.lang) :
-      short(question.lang) + ' → ' + short(answer.lang)} · ${MODES[activeMode()]} · ${limit}` +
-    (category ? ' · ' + category : '');
-}
-
 const decks = () => [...bundled, ...custom];
 const grammar = () => deck?.type === 'grammar';
 const filtered = () => deck.items.filter(w => !category || w.category === category);
-// Listening needs speech and a word list; otherwise the round falls back to typing.
-const listen = () => mode === 'listen' && speechAvailable && !grammar();
-const activeMode = () => mode === 'listen' && !listen() ? 'type' : mode;
-const side = () => listen() ? 'listen' : reverse;
-const stateFor = w => readState(progress, deck.id, w.id, side());
+let availableModes = [];
+const activeMode = () => mode === 'mixed' || availableModes.includes(mode) ? mode : 'type';
+const isAudio = exercise => AUDIO_MODES.includes(exercise);
+const side = exercise => isAudio(exercise) ? exercise : reverse;
+const skillState = (word, exercise) => readState(progress, deck.id, word.id, side(exercise));
+
+function stateFor(word) {
+  const selected = activeMode();
+  if (selected !== 'mixed' || grammar() || !speechAvailable) return skillState(word, selected);
+  return combinedState(['type', ...AUDIO_MODES].map(exercise => skillState(word, exercise)));
+}
+
+function renderDirections() {
+  const selected = activeMode();
+  const audio = isAudio(selected);
+  const { question, answer } = audio ? listening(deck, deck.items[0], selected === 'comprehension') :
+    sides(deck, deck.items[0], reverse);
+  el('modes').classList.toggle('grammar', grammar());
+  for (const b of all('[data-mode]')) {
+    const name = b.dataset.mode;
+    b.hidden = grammar() && (isAudio(name) || name === 'gap');
+    b.disabled = name !== 'mixed' && !availableModes.includes(name);
+    b.setAttribute('aria-pressed', name === selected);
+    b.title = b.disabled && name === 'choice' ? 'Meerkeuze werkt vanaf twee woorden.' :
+      b.disabled && isAudio(name) ? 'Deze browser kan geen woorden voorlezen.' : '';
+  }
+  text('mode-note', !grammar() && !speechAvailable ? 'Deze browser kan geen woorden voorlezen.' :
+    selected === 'mixed' && !grammar() ? 'De oefenvorm wisselt per woord. Bij luisteren en dictee hoor je altijd de vreemde taal.' : '');
+  show('mode-note', el('mode-note').textContent);
+  el('direction').parentElement.hidden = grammar();
+  text('direction-label', selected === 'listen' ? 'Luistertaal' : 'Vertaalrichting');
+  for (const id of ['direction', 'stats-direction']) {
+    const button = el(id);
+    button.disabled = grammar() || audio;
+    button.title = button.disabled ? '' : 'Draai de vertaalrichting om';
+    if (grammar() || selected === 'listen') {
+      const label = grammar() ? 'Grammatica' : 'Dictee';
+      button.replaceChildren(lang(answer.lang), element('span', '', label));
+      button.setAttribute('aria-label', `${label} ${languageName(answer.lang)}`);
+      continue;
+    }
+    const direction = `${languageName(question.lang)} naar ${languageName(answer.lang)}`;
+    button.replaceChildren(lang(question.lang), icon(audio ? 'arrow' : 'swap'), lang(answer.lang));
+    button.setAttribute('aria-label', audio ? `Luisteren, ${direction}` : `${direction}. Richting omdraaien`);
+  }
+  const short = code => code.toUpperCase();
+  el('mobile-options').querySelector('span').textContent =
+    `${grammar() ? short(answer.lang) + ' grammatica' : selected === 'listen' ? short(question.lang) :
+      short(question.lang) + ' → ' + short(answer.lang)} · ${MODES[selected]} · ${limit}` +
+    (category ? ' · ' + category : '');
+}
 
 function selectDeck(d, selectedCategory = '', backwards = false) {
   deck = d;
   if (!deck) return;
+  availableModes = practiceModes(deck, speechAvailable);
   const categories = [...new Set(deck.items.map(w => w.category))];
   // Keep the user's filter when upgrading the original Hotel & Camping lists.
   if (bundled.includes(deck) && ['hotel-de', 'hotel-fr'].includes(deck.id)) {
@@ -163,7 +185,8 @@ function selectDeck(d, selectedCategory = '', backwards = false) {
 
 function startRound(selection) {
   const pool = selection || filtered();
-  round = makeRound(pool, selection ? pool.length : limit, stateFor);
+  const size = selection ? pool.length : limit;
+  round = activeMode() === 'mixed' ? mixedRound(pool, size, availableModes, skillState) : makeRound(pool, size, stateFor);
   const short = pool.length < limit;
   const now = Date.now();
   const nothingDue = !selection && pool.length > 0 && pool.every(w => stateFor(w).nextDue > now);
@@ -199,6 +222,35 @@ function counts() {
   el('bar').style.width = `${100 * done / round.words.length}%`;
 }
 
+function renderChoices(options, answer) {
+  const target = el('choices');
+  target.replaceChildren();
+  show('choices', options);
+  if (!options) return;
+  for (const [i, option] of options.entries()) {
+    const button = element('button');
+    const key = String(i + 1);
+    const label = element('span', '', displayText(option.split('/')[0].trim()));
+    label.lang = answer.lang;
+    button.append(element('span', 'choice-key', key), label);
+    button.setAttribute('aria-keyshortcuts', key);
+    button.onclick = () => gradeWord(option === answer.text ? 'correct' : 'wrong', label.textContent);
+    target.append(button);
+  }
+}
+
+function renderGap(gap, lang) {
+  const target = el('gap');
+  target.replaceChildren();
+  show('gap', gap);
+  if (!gap) return;
+  target.lang = lang;
+  const blank = element('span', 'blank', '\u00a0');
+  blank.setAttribute('role', 'img');
+  blank.setAttribute('aria-label', gap.letters ? 'ontbrekende letters' : 'ontbrekend woord');
+  target.append(displayText(gap.before), blank, displayText(gap.after));
+}
+
 function nextWord(focus = true) {
   window.speechSynthesis?.cancel();
   const word = round.words[round.results.length];
@@ -209,47 +261,75 @@ function nextWord(focus = true) {
     renderSummary();
     return;
   }
-  const repeat = round.results.some(r => r.word === word);
-  const card = listen() ? listening(deck, word) : sides(deck, word, reverse);
+  const first = round.results.find(r => r.word === word);
+  const repeat = Boolean(first);
+  const planned = round.plan?.get(word) || activeMode();
+  const card = exerciseFor(deck, word, reverse, planned);
+  if (first?.gap) card.gap = first.gap;
   current = { word, ...card, graded: false, revealed: false, repeat };
-  const { question, answer } = current;
-  text('card-category', repeat ? `${word.category} · nog een keer` : word.category);
-  text('prompt-word', displayText(question.text));
-  // A clue would give away the spelling of a word the learner has to hear.
-  text('prompt-clue', listen() ? '' : clue(deck, word, reverse));
+  const { question, answer, mode: exercise, options, gap } = card;
+  const audio = isAudio(exercise);
+  const name = languageName(answer.lang);
+  const categoryLabel = [mode === 'mixed' ? MODES[exercise] : '', word.category, repeat ? 'nog een keer' : ''];
+  text('card-category', categoryLabel.filter(Boolean).join(' · '));
+  text('prompt-word', audio ? '' : displayText(question.text));
+  text('prompt-clue', audio || options ? '' : clue(deck, word, reverse));
   show('prompt-clue', el('prompt-clue').textContent);
   el('prompt-word').lang = question.lang;
   el('answer').lang = answer.lang;
+  text('answer', '');
+  text('meaning', '');
+  text('submitted', '');
+  const instructions = {
+    listen: `Schrijf op wat je hoort in het ${name}.`,
+    comprehension: `Luister en vertaal naar het ${name}.`,
+    choice: grammar() ? 'Kies het juiste antwoord.' : 'Kies de juiste vertaling.'
+  };
+  text('task', card.fallback || instructions[exercise] || '');
+  show('task', el('task').textContent);
+  renderChoices(options, answer);
+  renderGap(gap, answer.lang);
   const input = el('answer-input');
   input.value = '';
   input.lang = answer.lang;
-  input.placeholder = listen() ? `Typ wat je hoort in het ${languageName(answer.lang)}` :
-    `Typ het antwoord in het ${languageName(answer.lang)}`;
+  input.placeholder = gap ? (gap.letters ? 'Vul de ontbrekende letters in' : 'Vul het ontbrekende woord in') :
+    exercise === 'listen' ? `Typ wat je hoort in het ${name}` : `Typ het antwoord in het ${name}`;
+  input.setAttribute('aria-label', gap ? input.placeholder : exercise === 'listen' ? 'Wat hoor je?' : 'Je vertaling');
   const hints = { de: 'Je mag ae, oe, ue en ss typen voor ä, ö, ü en ß.', fr: 'Je mag Franse accenten weglaten.' };
-  text('type-hint', listen() ? 'Niet goed verstaan? Tik nog een keer op Luister of kies Langzaam.' :
+  text('type-hint', audio ? 'Niet goed verstaan? Tik nog een keer op Luister of kies Langzaam.' :
+    gap ? `Je mag ook de hele vertaling in het ${name} typen.` :
     (!reverse && deck.hint) || hints[answer.lang] || 'Hoofdletters en leestekens tellen niet mee.');
-  show('prompt-line', !listen());
-  show('listen-area', listen());
-  show('typing', activeMode() !== 'card');
-  show('card-area', activeMode() === 'card');
+  show('prompt-line', !audio);
+  show('listen-area', audio);
+  show('typing', exercise !== 'card');
+  show('type-area', !options);
+  show('hint', !options);
+  show('card-area', exercise === 'card');
   show('response', false);
-  show('hear-question', speechAvailable);
+  show('hear-question', speechAvailable && !audio);
   show('speak-btn', speechAvailable);
   counts();
-  if (focus) el(activeMode() === 'card' ? 'show-answer-btn' : 'answer-input').focus({ preventScroll: true });
-  if (listen() && page === 'practice') speak(question);
+  if (focus) {
+    const control = options ? el('choices').firstElementChild : el(exercise === 'card' ? 'show-answer-btn' : 'answer-input');
+    control.focus({ preventScroll: true });
+  }
+  if (audio && page === 'practice') speak(question);
 }
 
 function reveal(grade, input = '') {
   current.revealed = true;
   show('typing', false);
+  show('task', false);
+  show('gap', false);
   show('card-area', false);
   show('response', true);
   el('feedback').dataset.grade = grade || '';
   text('feedback-title', grade ? FEEDBACK[grade] : 'Het antwoord');
-  text('answer', displayText(current.answer.text));
-  text('meaning', current.meaning ? `Betekenis: ${displayText(current.meaning.text)}` : '');
-  show('meaning', current.meaning);
+  text('answer', displayText(current.mode === 'listen' ? current.answer.text.split('/')[0].trim() : current.answer.text));
+  const heard = current.mode === 'comprehension';
+  const extra = heard ? current.question : current.meaning;
+  text('meaning', extra ? `${heard ? 'Gehoord' : 'Betekenis'}: ${displayText(extra.text)}` : '');
+  show('meaning', extra);
   text('submitted', input && grade !== 'correct' ? `Jouw antwoord: ${input}` : '');
   show('submitted', input && grade !== 'correct');
   show('card-rate-row', !grade);
@@ -263,7 +343,7 @@ function gradeWord(grade, input = '') {
   current.graded = true;
   // Only the first answer in a round moves the word between boxes.
   if (!current.repeat) {
-    record(progress, deck.id, current.word.id, side(), grade);
+    record(progress, deck.id, current.word.id, side(current.mode), grade);
     persist(PROGRESS, progress);
   }
   round.results.push({ ...current, grade, input });
@@ -275,7 +355,7 @@ function gradeWord(grade, input = '') {
 
 function speak(side, rate = 1) {
   if (!speechAvailable || !side) return;
-  const speech = new SpeechSynthesisUtterance(withoutHint(side.text.split('/')[0].trim(), side.lang));
+  const speech = new SpeechSynthesisUtterance(spokenText(side));
   speech.lang = side.voice;
   speech.rate = rate;
   speech.onerror = event => {
@@ -322,7 +402,7 @@ el('type-area').onsubmit = event => {
   const input = el('answer-input').value.trim();
   if (!current || current.revealed) return;
   if (!input) { el('answer-input').value = ''; el('answer-input').reportValidity(); return; }
-  gradeWord(evaluate(input, current.answer.text, current.answer.lang, grammar()), input);
+  gradeWord(gradeInput(input, current, grammar()), input);
 };
 el('skip').onclick = () => gradeWord('wrong');
 el('next-btn').onclick = () => nextWord();
@@ -385,21 +465,44 @@ for (const b of all('[data-limit]')) b.onclick = async () => {
   preferences();
 };
 for (const b of all('[data-mode]')) b.onclick = async () => {
-  if (b.dataset.mode === activeMode()) return;
-  const wasListening = listen();
-  // Listening keeps its own scores, so switching to or from it starts a new round.
-  if ((wasListening || b.dataset.mode === 'listen') && !await canRestart()) return;
-  mode = b.dataset.mode;
-  if (wasListening !== listen()) {
+  const next = b.dataset.mode;
+  const previous = activeMode();
+  const toggle = el('mobile-options');
+  const closeOptions = () => {
+    if (toggle.getAttribute('aria-expanded') !== 'true' || !toggle.offsetWidth) return;
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.focus({ preventScroll: true });
+    toggle.scrollIntoView({ block: 'nearest' });
+  };
+  if (next === previous) return closeOptions();
+  // Typing and flashcards can switch in place, preserving a partially typed answer.
+  const inPlace = [previous, next].every(name => name === 'type' || name === 'card');
+  if (!inPlace && !await canRestart()) return;
+  mode = next;
+  if (!inPlace) {
     startRound();
-    if (page === 'stats') renderStats();
-  } else if (current && !current.revealed) {
-    show('typing', mode === 'type');
-    show('card-area', mode === 'card');
+  } else {
+    if (current && !current.revealed) {
+      current.mode = mode;
+      show('typing', mode === 'type');
+      show('card-area', mode === 'card');
+    }
+    renderDirections();
   }
-  renderDirections();
+  closeOptions();
   preferences();
 };
+
+window.addEventListener('keydown', event => {
+  if (page !== 'practice' || current?.mode !== 'choice' || current.revealed ||
+      el('dialog').open || event.repeat || event.ctrlKey || event.altKey || event.metaKey ||
+      event.target.matches('input,select,textarea') || !/^[1-4]$/.test(event.key)) return;
+  const button = el('choices').children[Number(event.key) - 1];
+  if (button) {
+    event.preventDefault();
+    button.click();
+  }
+});
 
 function download(value, name) {
   const blob = new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' });
@@ -497,8 +600,16 @@ el('link-form').onsubmit = event => {
 function renderLibrary() {
   renderPasteForm();
   const target = el('lists');
+  const query = el('list-query'), language = el('list-language');
+  const previous = language.value;
+  const lists = [...custom, ...bundled];
+  const languages = [...new Set(lists.map(list => list.toLang))];
+  languages.sort((a, b) => languageName(a).localeCompare(languageName(b), 'nl'));
+  language.replaceChildren(new Option('Alle talen', ''), ...languages.map(code => new Option(languageName(code), code)));
+  if (languages.includes(previous)) language.value = previous;
+  const entries = [];
   target.replaceChildren();
-  for (const list of decks()) {
+  for (const list of lists) {
     const local = custom.includes(list);
     const tile = element('article', 'tile panel');
     const info = element('div', 'tile-info');
@@ -514,13 +625,20 @@ function renderLibrary() {
       image.src = list.cover;
       info.append(image);
     }
+    const matchLabel = element('p', 'category match-label');
+    details.append(matchLabel);
     info.append(details);
+    const entry = {
+      tile, matchLabel, language: list.toLang, category: '',
+      search: makeDeckSearch(list, [languageName(list.toLang), local ? 'Eigen lijst' : 'Standaardlijst'])
+    };
+    entries.push(entry);
     const buttons = element('div', 'actions');
     buttons.append(
       action('Oefenen', async () => {
-        if (deck !== list || !current) {
+        if (deck !== list || !current || (entry.category && entry.category !== category)) {
           if (!await canRestart()) return;
-          selectDeck(list);
+          selectDeck(list, entry.category);
           preferences();
         }
         go('practice');
@@ -548,7 +666,33 @@ function renderLibrary() {
     tile.append(info, buttons);
     target.append(tile);
   }
+
+  function filterLists() {
+    let count = 0;
+    for (const entry of entries) {
+      const match = entry.search(query.value);
+      entry.tile.hidden = match === null || Boolean(language.value && language.value !== entry.language);
+      entry.category = match || '';
+      entry.matchLabel.hidden = !entry.category;
+      entry.matchLabel.textContent = entry.category;
+      if (!entry.tile.hidden) count++;
+    }
+    text('list-count', count ? `${count} ${count === 1 ? 'woordenlijst' : 'woordenlijsten'}` : 'Geen woordenlijsten gevonden.');
+    show('clear-filters', query.value || language.value);
+  }
+  query.oninput = language.onchange = filterLists;
+  el('clear-filters').onclick = () => {
+    query.value = language.value = '';
+    filterLists();
+    query.focus();
+  };
+  filterLists();
 }
+
+el('paste-shortcut').onclick = () => {
+  el('paste-form').scrollIntoView({ block: 'start' });
+  el('paste-text').focus({ preventScroll: true });
+};
 
 function addRow(word = {}) {
   const row = element('div', 'word-editor');
@@ -664,6 +808,7 @@ el('edit-form').onsubmit = async event => {
     } else {
       el('deck-select').add(new Option(`${deckTitle(saved)} · ${languageName(saved.toLang)} (eigen)`, saved.id));
     }
+    el('list-query').value = el('list-language').value = '';
     go('library');
     message('Lijst opgeslagen op dit apparaat.', true);
   } catch (error) {
@@ -736,7 +881,10 @@ function renderStats() {
   const sum = d => d.correct + d.typo + d.wrong;
   const max = Math.max(1, ...stats.week.map(sum));
   const attempts = stats.week.reduce((n, d) => n + sum(d), 0);
-  text('week-total', `${attempts} ${attempts === 1 ? 'antwoord' : 'antwoorden'} ${listen() ? 'bij luisteren' : 'in deze richting'}`);
+  const selected = activeMode();
+  const scope = isAudio(selected) ? 'bij ' + MODES[selected].toLowerCase() :
+    selected === 'mixed' && !grammar() && speechAvailable ? 'bij vertalen, luisteren en dictee' : 'in deze richting';
+  text('week-total', `${attempts} ${attempts === 1 ? 'antwoord' : 'antwoorden'} ${scope}`);
   const chart = el('chart');
   chart.replaceChildren();
   for (const day of stats.week) {
@@ -762,7 +910,7 @@ function renderStats() {
   text('difficult-caption', difficult.length ? 'Per woord zie je hoe vaak je het miste, inclusief spelfouten.' :
     'Hier verschijnen de woorden die je nog eens kunt oefenen.');
   for (const { word, errors, tries } of difficult) {
-    const { question, answer } = sides(deck, word, listen() ? true : reverse);
+    const { question, answer } = sides(deck, word, isAudio(activeMode()) || reverse);
     entry(el('hard-list'), question.text, answer.text, `${errors} van ${tries}`);
   }
   show('practice-hard', difficult.length);
@@ -801,7 +949,7 @@ el('import-file').onchange = async event => {
   }
 };
 el('reset-btn').onclick = async () => {
-  if (!await ask('Opnieuw beginnen?', `Je wist alle scores van “${deckTitle(deck)}” in beide richtingen en bij luisteren. De woorden blijven staan.`, 'Voortgang wissen')) return;
+  if (!await ask('Opnieuw beginnen?', `Je wist alle scores van “${deckTitle(deck)}” voor alle oefenvormen. De woorden blijven staan.`, 'Voortgang wissen')) return;
   const next = Object.fromEntries(Object.entries(progress).filter(([key]) => !key.startsWith(deck.id + ':')));
   if (!persist(PROGRESS, next)) return;
   progress = next;
@@ -823,7 +971,10 @@ function go(destination) {
   message();
   if (page === 'library') renderLibrary();
   if (page === 'stats') renderStats();
-  if (page === 'practice') counts();
+  if (page === 'practice') {
+    counts();
+    if (isAudio(current?.mode) && !current.revealed) speak(current.question);
+  }
   window.scrollTo(0, 0);
 }
 
@@ -889,7 +1040,7 @@ async function init() {
     }
   }));
   const settings = readStorage(PREFERENCES, {}, v => v && typeof v === 'object' ? v : {});
-  mode = ['card', 'listen'].includes(settings.mode) ? settings.mode : 'type';
+  mode = typeof settings.mode === 'string' && Object.hasOwn(MODES, settings.mode) ? settings.mode : 'type';
   if ([10, 20, 30].includes(settings.limit)) limit = settings.limit;
   if ([10, 20, 50, 100].includes(settings.goal)) goal = settings.goal;
   let incomplete = false;

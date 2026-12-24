@@ -1,5 +1,5 @@
 // File formats and validation are independent of the UI and storage.
-import { MAX_BOX } from './trainer.js';
+import { EXTRA_CHANNELS, MAX_BOX } from './trainer.js';
 export const PROGRESS = 'taaltrainer_progress_v2';
 export const CUSTOM = 'taaltrainer_custom_decks_v1';
 
@@ -180,10 +180,38 @@ function validState(state) {
 export function validateProgress(data) {
   if (!object(data) || !Object.entries(data).every(([key, state]) =>
     /^.+:.+$/u.test(key) && validState(state) &&
-    ['reverse', 'listen'].every(name => state[name] === undefined || validState(state[name])))) {
+    EXTRA_CHANNELS.every(name => state[name] === undefined || validState(state[name])))) {
     throw new Error('Ongeldige voortgang. De huidige gegevens zijn behouden.');
   }
   return data;
+}
+
+function searchText(value) {
+  return value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
+    .replaceAll('œ', 'oe').replaceAll('ß', 'ss').replace(/['’]/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+// Index once when opening the library. A result is null for no match, an empty
+// string for the whole list, or the one matching category to practise directly.
+export function makeDeckSearch(deck, labels = []) {
+  const header = [deck.title, deck.book, ...labels].filter(Boolean).map(searchText);
+  const groups = new Map();
+  for (const word of deck.items) {
+    if (!groups.has(word.category)) groups.set(word.category, [searchText(word.category)]);
+    groups.get(word.category).push(searchText(word.prompt), searchText(word.answer));
+  }
+  return value => {
+    const term = searchText(value);
+    if (!term || header.some(text => text.includes(term))) return '';
+    let match = null;
+    for (const [category, words] of groups) {
+      if (!words.some(text => text.includes(term))) continue;
+      if (match !== null) return '';
+      match = category;
+    }
+    return match;
+  };
 }
 
 export function saveDeck(lists, deck, existingId, bundledIds) {

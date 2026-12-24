@@ -17,8 +17,47 @@ Voor offline oefenen laad je de app eerst met verbinding. Wacht tot **Offline be
 ## Oefenen
 
 - Kies bovenaan de woordenlijst. De knop **Vertaalrichting** wisselt de vraag- en antwoordtaal om. Op een telefoon vind je de instellingen onder de balk met de taalcodes.
-- Kies **Luisteren** om je oor te trainen. De app leest het woord in de vreemde taal voor en jij typt wat je hoort. Met **Luister** hoor je het woord nog een keer, met **Langzaam** rustiger. Na het controleren zie je ook de Nederlandse betekenis. Luisteren werkt met alle woordenlijsten, ook met lijsten die je zelf hebt geïmporteerd, maar niet met grammaticalijsten. Het heeft een eigen vak per woord, los van de twee vertaalrichtingen, en telt mee voor je dagdoel. De browser moet een stem hebben voor die taal; op een iPad en de meeste Android-telefoons is dat standaard zo.
-- Kies typen of kaartjes en een ronde van 10, 20 of 30 woorden. Een kleinere selectie bevat elk woord één keer. Woorden die aan de beurt zijn komen eerst.
+- Kies een ronde van 10, 20 of 30 woorden. Een kleinere selectie bevat elk woord één keer. Woorden die aan de beurt zijn komen eerst.
+
+### Thema’s
+
+Elk thema is er in het Duits, Frans en Engels. Onder **Woordenlijsten** kun je filteren op taal en zoeken op een thema, categorie of woord in het Nederlands of de vreemde taal. Past je zoekterm bij één categorie in een lijst, dan staat deze bij het zoekresultaat. Zoek bijvoorbeeld op *apotheek*, kies **Frans** en klik bij **Gezondheid & Hulp** op **Oefenen**. Je oefent dan meteen de tien woorden van **Bij de apotheek**. Bij **Categorie** kun je weer **Alle categorieën** kiezen.
+
+| Thema | Wat kun je oefenen? | Kaarten per taal |
+| --- | --- | ---: |
+| Hotel & Camping | Boeken, kamers, kamperen en problemen melden | 77 |
+| Eten & Drinken | Boodschappen, gerechten en bestellen in een restaurant | 44 |
+| Reizen & Vervoer | Bus, trein, vliegveld en overstappen | 40 |
+| In de stad | Plekken, kruispunten, richtingen en de weg vragen | 40 |
+| Winkelen & Betalen | Markt, supermarkt, kleding en afrekenen | 40 |
+| Auto & Pech | Onderdelen, verkeer, tanken, laden en pechhulp | 40 |
+| Gezondheid & Hulp | Lichaam, dokter, apotheek en noodgevallen | 40 |
+| Weer & Natuur | Weerbericht, landschap, planten en dieren | 40 |
+| Vakantie & Uitjes | Strand, wandelen in de bergen, fietsen en bezienswaardigheden | 40 |
+| Kennismaken & Familie | Begroeten, jezelf voorstellen, familie en gesprekken | 40 |
+| School & Vrije tijd | Klas, schoolvakken, hobby’s en sport | 40 |
+| Getallen & Tijd | Getallen, weekdagen, maanden, seizoenen en klokkijken | 72 |
+
+### Oefenvormen
+
+| Oefenvorm | Wat doe je? |
+| --- | --- |
+| **Typen** | Typ de vertaling en kies **Controleer**. |
+| **Kaartjes** | Bedenk het antwoord, draai het kaartje om en geef aan of je het wist. |
+| **Meerkeuze** | Kies de juiste vertaling door erop te tikken of met de toetsen 1 t/m 4. Bij een kleine lijst krijg je soms minder opties. |
+| **Invullen** | Vul het ontbrekende woord in de vertaling in. Bij een los woord krijg je vaak de eerste letter cadeau. Je mag ook de hele vertaling typen. |
+| **Luisteren** | Luister naar het woord of de zin in de vreemde taal en typ de Nederlandse vertaling. Na het nakijken zie je ook wat je hoorde. |
+| **Dictee** | Typ in de vreemde taal wat je hoort. Bij meerdere vertalingen lees je na afloop de betekenis van de uitgesproken variant. |
+| **Gemengd** | De oefenvorm wisselt per woord. Elke beschikbare vorm komt één keer aan bod voordat de volgende reeks begint. |
+
+Met **Luister** hoor je de uitspraak opnieuw en met **Langzaam** op een lager tempo. De app gebruikt de stem van je browser en bewaart geen geluidsbestanden. Welke talen en stemmen beschikbaar zijn, hangt af van je apparaat. Als de browser geen spraak ondersteunt, slaat **Gemengd** de luisteroefeningen over.
+
+De luisteroefeningen gebruiken altijd de vreemde taal van de lijst, ook als je de vertaalrichting omdraait. Bij eigen woordenlijsten is dit de taal van de tweede kolom. Grammaticalijsten bieden **Typen**, **Kaartjes**, **Meerkeuze** en **Gemengd**.
+
+### Voortgang
+
+- **Typen**, **Kaartjes**, **Meerkeuze** en **Invullen** delen je voortgang per vertaalrichting. **Dictee** behoudt je vroegere scores voor **Luisteren**. De nieuwe luisteroefening met vertalen heeft een eigen score.
+- In **Gemengd** telt elk antwoord mee voor de oefenvorm die je kreeg. Je ziet de resultaten van de gekozen vertaalrichting en de beschikbare luisteroefeningen samen. Een woord is geleerd als je het bij al die onderdelen beheerst.
 - De app gebruikt herhaling met tussenpozen. Elk woord zit in een vak. Een goed antwoord op een woord dat aan de beurt is, schuift het één vak op. Het woord komt dan terug na 4 uur, 1 dag, 3 dagen, 1 week, 2 weken, 1 maand en daarna steeds na 2 maanden. Vanaf vak 4 telt het woord als geleerd.
 - Een goed antwoord op een woord dat nog niet aan de beurt is, verandert niets aan het vak. Zo schuiven woorden niet maanden vooruit als je dezelfde lijst op één dag vaak oefent.
 - Een kleine spelfout laat het woord in hetzelfde vak. Een fout antwoord zet het terug in vak 1. In beide gevallen is het woord meteen weer aan de beurt.
@@ -26,7 +65,7 @@ Voor offline oefenen laad je de app eerst met verbinding. Wacht tot **Offline be
 - De voortgang staat per apparaat en per browser in de lokale opslag, ook voor geïmporteerde lijsten en lesbestanden. Er gaat niets naar GitHub of een server.
 - Kies een **Dagdoel** van 10, 20, 50 of 100 antwoorden. Onder de oefening zie je hoeveel je vandaag al hebt gedaan, over alle lijsten samen, en hoeveel dagen op rij je het doel haalde.
 - Naast woordenlijsten zijn er grammaticalijsten voor Duits, Frans en Engels. Daar typ je alleen het ontbrekende woord of de werkwoordsvorm, en telt een kleine fout als fout.
-- **Voortgang** toont de resultaten van de hele gekozen lijst in één richting. De grafiek toont de laatste zeven kalenderdagen. Het slagingspercentage en de tien lastigste woorden gebruiken alle vastgelegde pogingen. Oude scores blijven behouden. Voor eerdere versies zijn geen dagtotalen beschikbaar.
+- **Voortgang** toont de resultaten van de hele gekozen lijst voor de actieve oefenvorm. De grafiek toont de laatste zeven kalenderdagen. Het slagingspercentage en de tien lastigste woorden gebruiken alle vastgelegde pogingen. Oude scores blijven behouden. Voor eerdere versies zijn geen dagtotalen beschikbaar.
 
 ## Woordenlijsten en reservekopieën
 

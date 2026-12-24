@@ -87,10 +87,15 @@
     .toggle .icon { width:17px }
     .toggle button:hover { color:var(--blue) }
     .toggle [aria-pressed=true] { color:var(--blue); background:white; border-color:#dbe5f1; box-shadow:0 2px 4px #1f406410 }
+    .modes { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
+    .modes button { justify-content:flex-start; font-size:.86rem; padding:7px 5px; gap:5px; min-height:39px }
+    .modes:not(.grammar) #mode-mixed { grid-column:1/-1; justify-content:center }
+    #mode-note { font-size:.8rem; margin-top:7px }
     .direction { width:100%; justify-content:space-between; padding-inline:12px; margin-top:7px; flex-wrap:wrap }
     .direction .icon { color:var(--blue); width:18px }
     .direction span { display:inline-flex; align-items:center; gap:5px }
     #direction { padding-inline:8px; gap:4px; font-size:.88rem }
+    #direction:disabled,#stats-direction:disabled { opacity:1; background:white; color:var(--ink) }
     #direction .flag { width:20px; height:14px }
     #category-select { font-size:.935rem }
     #mobile-options { display:none }
@@ -107,6 +112,14 @@
     #prompt-word { min-width:0; font-size:clamp(1.7rem,3vw,2.2rem); overflow-wrap:anywhere }
     .sound { border:0; padding:8px; background:var(--pale); color:var(--blue); border-radius:50%; min-height:38px; width:38px; flex:none }
     .sound:hover { background:#d8e9ff }
+    #task { margin-top:12px; font-size:1rem; font-weight:600 }
+    #gap { max-width:100%; font-size:1.28rem; font-weight:600; color:var(--blue); margin-top:15px; overflow-wrap:anywhere; text-wrap:balance }
+    .blank { display:inline-block; min-width:3.3em; border-bottom:2px solid currentColor; margin:0 .06em; line-height:1 }
+    #choices { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
+    #choices button { text-align:left; justify-content:flex-start; font-size:1rem; min-height:62px; padding:12px; gap:10px; line-height:1.35; overflow-wrap:anywhere }
+    #choices button:hover,#choices button:focus-visible { background:var(--pale); border-color:#83aef7 }
+    .choice-key { display:grid; place-items:center; background:var(--pale); border-radius:7px; color:var(--blue); width:28px; height:28px; flex:none; font-size:.85rem }
+    #choices button:hover .choice-key,#choices button:focus-visible .choice-key { background:var(--blue); color:white }
     #type-area { display:flex; gap:10px; flex-wrap:wrap }
     #answer-input { flex:1 1 190px; min-width:0; min-height:54px; padding-inline:16px }
     #check-btn { padding-inline:20px }
@@ -153,7 +166,15 @@
     .entry strong { display:block }
     .listing p { margin-top:12px }
     .tools,.heading { margin-bottom:22px }
+    .list-filters { display:grid; grid-template-columns:minmax(0,1fr) minmax(155px,22%); gap:12px }
+    .list-search { position:relative }
+    .list-search .icon { position:absolute; left:14px; top:13px; color:var(--muted); pointer-events:none }
+    #list-query { padding-left:42px }
+    .list-status { margin:5px 0 11px; gap:0 10px }
+    .list-status button { padding:5px 0; min-height:38px; font-size:.875rem }
+    .list-status .icon { width:16px }
     .tile { display:flex; align-items:center; justify-content:space-between; gap:20px; flex-wrap:wrap; padding:22px 24px }
+    .match-label { display:inline-block; margin-top:8px }
     .tile h2 { margin:8px 0; overflow-wrap:anywhere }
     .tile > div:first-child { min-width:0; flex:1 1 260px }
     .tile .actions { gap:8px }
@@ -226,6 +247,7 @@
       #mobile-options[aria-expanded=true] .icon:last-child { transform:rotate(180deg) }
       #mobile-options[aria-expanded=false] + #options { display:none }
       #options { padding:0 16px 16px; gap:12px }
+      .modes button { min-height:44px; padding-inline:10px }
       .practice { min-height:365px }
       .question { min-height:137px; padding:24px 0 }
       .panel { border-radius:16px }
@@ -250,11 +272,16 @@
       .title-line h1 { font-size:1.31rem }
       .caret { width:22px; height:22px }
       #check-btn,#answer-input { flex:1 1 100%; min-height:48px }
+      #choices { grid-template-columns:1fr; gap:8px }
+      #choices button { padding:9px 11px; min-height:50px }
+      #gap { font-size:1.14rem }
       .practice { padding:18px 16px }
       .hint { text-align:left; font-size:.79rem; padding-top:13px }
       #skip { margin:3px auto }
       .below { margin-top:12px }
       .chart { gap:2px }
+      .list-filters { grid-template-columns:1fr; gap:8px }
+      .list-status { margin-block:8px }
       .tile { padding:18px; gap:12px }
       .tile .actions { gap:5px }
       .tile .actions button { padding-inline:9px }
@@ -305,17 +332,22 @@
         <button class="bare" id="mobile-options" aria-controls="options" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="./icons.svg#sliders"/></svg> <span></span><svg class="icon" aria-hidden="true"><use href="./icons.svg#down"/></svg></button>
         <div id="options">
           <div>
-            <span class="label">Vertaalrichting</span>
+            <span class="label" id="direction-label">Vertaalrichting</span>
             <button id="direction" class="direction" title="Draai de vertaalrichting om"></button>
           </div>
           <label>Categorie<select id="category-select"></select></label>
           <div>
             <span class="label">Oefenvorm</span>
-            <div class="toggle" role="group" aria-label="Oefenvorm">
+            <div class="toggle modes" id="modes" role="group" aria-label="Oefenvorm">
               <button id="mode-type" data-mode="type" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="./icons.svg#keys"/></svg> Typen</button>
               <button id="mode-card" data-mode="card" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="./icons.svg#layers"/></svg> Kaartjes</button>
-              <button id="mode-listen" data-mode="listen" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="./icons.svg#sound"/></svg> Luisteren</button>
+              <button id="mode-choice" data-mode="choice" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="./icons.svg#choice"/></svg> Meerkeuze</button>
+              <button id="mode-gap" data-mode="gap" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="./icons.svg#gap"/></svg> Invullen</button>
+              <button id="mode-comprehension" data-mode="comprehension" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="./icons.svg#headphones"/></svg> Luisteren</button>
+              <button id="mode-listen" data-mode="listen" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="./icons.svg#sound"/></svg> Dictee</button>
+              <button id="mode-mixed" data-mode="mixed" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="./icons.svg#shuffle"/></svg> Gemengd</button>
             </div>
+            <p class="small" id="mode-note" hidden></p>
           </div>
           <div>
             <span class="label">Woorden per ronde</span>
@@ -350,6 +382,8 @@
               <h2 id="prompt-word"></h2>
               <button class="sound" id="hear-question" aria-label="Beluister de vraag"><svg class="icon" aria-hidden="true"><use href="./icons.svg#sound"/></svg></button>
             </div>
+            <p id="task" hidden></p>
+            <p id="gap" hidden></p>
             <div class="listen-area" id="listen-area" hidden>
               <button class="primary" id="listen-btn"><svg class="icon" aria-hidden="true"><use href="./icons.svg#sound"/></svg> Luister</button>
               <button id="listen-slow">Langzaam</button>
@@ -357,6 +391,7 @@
             <p class="clue" id="prompt-clue" hidden></p>
           </div>
           <div id="typing">
+            <div id="choices" role="group" aria-label="Kies het juiste antwoord" hidden></div>
             <form id="type-area">
               <input id="answer-input" type="text" aria-label="Je vertaling" autocomplete="off" autocapitalize="off" spellcheck="false" required>
               <button class="primary" id="check-btn" type="submit">Controleer <svg class="icon" aria-hidden="true"><use href="./icons.svg#arrow"/></svg></button>
@@ -410,6 +445,20 @@
           <input type="file" id="upload-deck-file" accept=".json,.csv,text/csv,application/json" hidden>
           <button class="primary" id="new-list"><svg class="icon" aria-hidden="true"><use href="./icons.svg#add"/></svg> Nieuwe lijst</button>
         </div>
+      </div>
+      <div class="list-filters" role="search" aria-label="Woordenlijsten filteren">
+        <div class="list-search">
+          <svg class="icon" aria-hidden="true"><use href="./icons.svg#search"/></svg>
+          <input type="search" id="list-query" aria-label="Zoek op thema, categorie of woord" placeholder="Zoek op thema, categorie of woord" autocomplete="off">
+        </div>
+        <select id="list-language" aria-label="Filter op taal"></select>
+      </div>
+      <div class="between list-status">
+        <div class="actions">
+          <span id="list-count" class="small" role="status"></span>
+          <button class="bare link" id="clear-filters" hidden>Filters wissen</button>
+        </div>
+        <button class="bare link" id="paste-shortcut"><svg class="icon" aria-hidden="true"><use href="./icons.svg#copy"/></svg> Woorden plakken</button>
       </div>
       <div id="lists" class="stack"></div>
       <div class="panel tools">

@@ -22,11 +22,37 @@ export function sides(deck, word, reverse) {
   return reverse ? { question: target, answer: source } : { question: source, answer: target };
 }
 
-// Listening practice: the app reads the foreign word aloud and the learner types that same word.
-// The Dutch meaning is only shown afterwards.
-export function listening(deck, word) {
+// The existing 'listen' preference and scores belong to dictation.
+export const AUDIO_MODES = ['comprehension', 'listen'];
+export const EXTRA_CHANNELS = ['reverse', ...AUDIO_MODES];
+
+export function practiceModes(deck, speech) {
+  const modes = ['type', 'card'];
+  if (deck.items.length > 1) modes.push('choice');
+  if (deck.type !== 'grammar') {
+    modes.push('gap');
+    if (speech) modes.push(...AUDIO_MODES);
+  }
+  return modes;
+}
+
+export function spokenText(side) {
+  return withoutHint(side.text.split('/')[0].trim(), side.lang);
+}
+
+export function listening(deck, word, translate = false) {
   const { question: meaning, answer: heard } = sides(deck, word, false);
-  return { question: heard, answer: heard, meaning };
+  // Keep the full entry for review. Comprehension reveals only what was read out.
+  if (!translate) return { question: heard, answer: heard, meaning };
+  const question = { ...heard, text: spokenText(heard) };
+  // With no visible context, identical spoken prompts must accept every listed meaning.
+  const meanings = new Set([meaning.text]);
+  for (const other of deck.items) {
+    if (other !== word && spokenText({ text: other.answer, lang: heard.lang }) === question.text) {
+      meanings.add(other.prompt);
+    }
+  }
+  return { question, answer: { ...meaning, text: [...meanings].join(' / ') } };
 }
 
 export function normalize(text, lang) {
@@ -35,6 +61,7 @@ export function normalize(text, lang) {
     value = value.replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss');
   } else {
     value = value.normalize('NFD').replace(/\p{M}/gu, '');
+    if (lang.split('-')[0] === 'fr') value = value.replaceAll('œ', 'oe');
   }
   return value.replace(/\p{P}/gu, '').replace(/\s+/g, ' ').trim();
 }
@@ -95,6 +122,88 @@ export function evaluate(input, text, lang, strict = false) {
   return 'wrong';
 }
 
+function shuffled(items, random) {
+  const result = [...items];
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+  return result;
+}
+
+// Prefer answers from the same category, then use the rest of the list for small categories.
+// Never offer another valid answer to this prompt, even on a different card.
+export function choiceOptions(deck, word, reverse, random = Math.random) {
+  const { question, answer } = sides(deck, word, reverse);
+  const prompts = new Set(alternatives(question.text, question.lang));
+  const taken = new Set(alternatives(answer.text, answer.lang));
+  const local = [], other = [];
+  for (const candidate of deck.items) {
+    if (candidate === word) continue;
+    const pair = sides(deck, candidate, reverse);
+    if (alternatives(pair.question.text, question.lang).some(value => prompts.has(value))) {
+      for (const value of alternatives(pair.answer.text, answer.lang)) taken.add(value);
+    } else {
+      (candidate.category === word.category ? local : other).push(pair.answer.text);
+    }
+  }
+  const options = [answer.text];
+  for (const text of [...shuffled(local, random), ...shuffled(other, random)]) {
+    const forms = alternatives(text, answer.lang);
+    if (!forms.length || forms.some(value => taken.has(value))) continue;
+    options.push(text);
+    for (const value of forms) taken.add(value);
+    if (options.length === 4) break;
+  }
+  return shuffled(options, random);
+}
+
+// Keep the surrounding sentence, articles and punctuation intact. For a single
+// word, leave the first letter as a cue and let the learner complete the rest.
+export function makeGap(answer, random = Math.random) {
+  const phrase = spokenText(answer).normalize('NFC');
+  const tokens = [...phrase.matchAll(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:[-‑][\p{L}\p{M}\p{N}]+)*/gu)];
+  if (!tokens.length) return null;
+  const content = tokens.filter(([part]) => !/^(?:de|het|een|der|die|das|ein|eine|le|la|les|un|une|des|l|the|a|an|to)$/i.test(part));
+  const pool = content.length ? content : tokens;
+  const long = pool.filter(([part]) => part.length >= 4);
+  const candidates = long.length ? long : pool;
+  const token = candidates[Math.floor(random() * candidates.length)];
+  const letters = tokens.length === 1 && [...token[0]].length > 2;
+  const start = token.index + (letters ? [...token[0]][0].length : 0);
+  const end = token.index + token[0].length;
+  return { before: phrase.slice(0, start), missing: phrase.slice(start, end), after: phrase.slice(end), letters };
+}
+
+export function exerciseFor(deck, word, reverse, mode, random = Math.random) {
+  if (AUDIO_MODES.includes(mode)) {
+    return { mode, ...listening(deck, word, mode === 'comprehension') };
+  }
+  const card = sides(deck, word, reverse);
+  if (mode === 'choice') {
+    const options = choiceOptions(deck, word, reverse, random);
+    if (options.length > 1) return { ...card, mode, options };
+    return { ...card, mode: 'type', fallback: 'Te weinig verschillende antwoorden. Typ het antwoord zelf.' };
+  }
+  if (mode === 'gap') {
+    const gap = makeGap(card.answer, random);
+    if (gap) return { ...card, mode, gap };
+    return { ...card, mode: 'type', fallback: 'Typ de volledige vertaling.' };
+  }
+  return { ...card, mode };
+}
+
+export function gradeInput(input, { mode, answer, gap }, strict = false) {
+  // A synonym is a valid translation, but is not what the learner heard in dictation.
+  if (mode === 'listen') return evaluate(input, spokenText(answer), answer.lang, strict);
+  const full = evaluate(input, answer.text, answer.lang, strict);
+  if (!gap || full === 'correct' || !normalize(input, answer.lang)) return full;
+  const part = evaluate(input, gap.missing, answer.lang, strict);
+  // A different translation can also fit the same gap, e.g. "la facture / la note".
+  if (part === 'correct' || evaluate(gap.before + input + gap.after, answer.text, answer.lang, true) === 'correct') return 'correct';
+  return full === 'typo' ? full : part;
+}
+
 // When another word in the list has the same question, tells which answer is meant: the word's own
 // hint (only when asked from the prompt side), or else the shortest start that tells the answers apart.
 export function clue(deck, word, reverse) {
@@ -129,6 +238,46 @@ export function makeRound(words, limit, stateFor, now = Date.now(), random = Mat
   return { words: cards.slice(0, limit).map(c => c.word), results: [] };
 }
 
+// Deal each available exercise once per shuffled cycle. Pick a due word for
+// that skill, keeping the exercise attached to the word when it comes back.
+export function mixedRound(words, limit, modes, stateFor, now = Date.now(), random = Math.random) {
+  const plan = new Map(), queues = new Map();
+  let cycle = [], last;
+  const size = Math.min(words.length, limit);
+  while (plan.size < size) {
+    if (!cycle.length) {
+      cycle = shuffled(modes, random);
+      if (cycle.length > 1 && cycle.at(-1) === last) cycle.unshift(cycle.pop());
+    }
+    const mode = cycle.pop();
+    last = mode;
+    if (!queues.has(mode)) {
+      const sorted = makeRound(words, size, w => stateFor(w, mode), now, random);
+      queues.set(mode, sorted.words.reverse());
+    }
+    const queue = queues.get(mode);
+    let word = queue.pop();
+    while (plan.has(word)) word = queue.pop();
+    plan.set(word, mode);
+  }
+  return { words: [...plan.keys()], results: [], plan };
+}
+
+// In mixed practice, count a word as due if any of the included skills is due.
+// Each attempt is recorded just once, in its own skill's history.
+export function combinedState(states) {
+  const box = Math.min(...states.map(s => s.box));
+  const nextDue = Math.min(...states.map(s => s.nextDue));
+  const history = {};
+  for (const state of states) {
+    for (const [day, counts] of Object.entries(state.history || {})) {
+      const total = history[day] ??= { correct: 0, typo: 0, wrong: 0 };
+      for (const grade of ['correct', 'typo', 'wrong']) total[grade] += counts[grade];
+    }
+  }
+  return { box, nextDue, history };
+}
+
 // Put a missed word back into the round a few cards later, unless it came back often enough.
 export function requeue(round, word, gap = REPEAT_GAP) {
   const repeats = round.results.filter(r => r.word === word && r.repeat).length;
@@ -154,7 +303,7 @@ export function dayKey(date) {
 export function dailyTotals(progress) {
   const totals = {};
   for (const entry of Object.values(progress)) {
-    for (const state of [entry, entry.reverse, entry.listen]) {
+    for (const state of [entry, ...EXTRA_CHANNELS.map(name => entry[name])]) {
       for (const [day, c] of Object.entries(state?.history || {})) {
         totals[day] = (totals[day] || 0) + (c.correct || 0) + (c.typo || 0) + (c.wrong || 0);
       }
@@ -176,9 +325,9 @@ export function goalStreak(totals, goal, today = new Date()) {
 }
 
 // Keep the original deckId:wordId, box and nextDue fields for forward practice.
-// Reverse practice and listening practice each keep their own box under `reverse` and `listen`.
+// Reverse translation, dictation and listening comprehension each have their own box.
 function initial() { return { box: 1, nextDue: 0 }; }
-const channel = side => side === 'listen' ? 'listen' : side ? 'reverse' : '';
+const channel = side => AUDIO_MODES.includes(side) ? side : side ? 'reverse' : '';
 
 export function readState(progress, deckId, wordId, side) {
   const entry = progress[`${deckId}:${wordId}`];

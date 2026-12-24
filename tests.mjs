@@ -3,8 +3,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { evaluate, sides, listening, withoutHint, readState, record, statistics, makeRound, requeue, summarize, dailyTotals, goalStreak, dayKey } from './trainer.js';
-import { validateDeck, parseDeck, parseTable, validateProgress, saveDeck, PROGRESS, CUSTOM } from './data.js';
+import {
+  evaluate, sides, listening, withoutHint, spokenText, practiceModes, exerciseFor, makeGap, gradeInput,
+  readState, record, statistics, makeRound, mixedRound, combinedState, requeue, summarize, dailyTotals, goalStreak, dayKey
+} from './trainer.js';
+import { validateDeck, parseDeck, parseTable, validateProgress, makeDeckSearch, saveDeck, PROGRESS, CUSTOM } from './data.js';
 
 const file = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const index = JSON.parse(file('decks.json'));
@@ -266,7 +269,7 @@ function worker() {
   return { scope, caches, get, fire, status, missing };
 }
 
-test('fresh install caches both complete decks and the app at a subpath before going offline', async () => {
+test('fresh install caches all bundled decks and the app at a subpath before going offline', async () => {
   const { scope, caches, fire, get, status } = worker();
   const other = 'taaltrainer:https://test.invalid/other-project/:v1';
   const previous = 'taaltrainer:' + scope + ':v0';
@@ -379,12 +382,84 @@ test('daily goal counts every answer and tracks a streak', () => {
   assert.equal(goalStreak({}, 10, new Date(at(20))), 0);
 });
 
-test('bundled themed lists line up across languages', () => {
-  const food = ['food-de', 'food-fr', 'food-en'].map(id => lists.find(d => d.id === id));
-  assert.ok(food.every(Boolean));
-  const cards = deck => deck.items.map(w => [w.id, w.category, w.prompt]);
-  assert.deepEqual(cards(food[0]), cards(food[1]));
-  assert.deepEqual(cards(food[0]), cards(food[2]));
+const themes = [
+  'hotel', 'food', 'travel', 'city', 'shopping', 'car', 'health', 'nature', 'trips', 'people', 'school', 'time'
+];
+
+test('themed lists have the same cards, order and categories in all three languages', () => {
+  const shape = deck => deck.items.map(w => [w.id, w.category, w.prompt]);
+  const voices = { de: 'de-DE', fr: 'fr-FR', en: 'en-GB' };
+  const prompts = new Set();
+  for (const theme of themes) {
+    const base = lists.find(d => d.id === theme + '-de');
+    assert.ok(base, theme);
+    for (const { prompt } of base.items) {
+      assert.ok(!prompts.has(prompt), prompt);
+      prompts.add(prompt);
+    }
+    for (const [lang, voice] of Object.entries(voices)) {
+      const id = `${theme}-${lang}`;
+      const deck = lists.find(d => d.id === id);
+      assert.ok(deck, id);
+      assert.equal(deck.type, 'words');
+      assert.equal(deck.fromLang, 'nl');
+      assert.equal(deck.toLang, lang);
+      assert.equal(deck.speechLang, voice);
+      assert.deepEqual(shape(deck), shape(base), id);
+    }
+  }
+});
+
+test('each new category supports a ten-word round and every prompt works in both audio modes', () => {
+  for (const theme of themes.slice(2)) for (const lang of ['de', 'fr', 'en']) {
+    const deck = lists.find(d => d.id === `${theme}-${lang}`);
+    assert.ok(deck.items.length >= 40, deck.id);
+    for (const category of new Set(deck.items.map(w => w.category))) {
+      const pool = deck.items.filter(w => w.category === category);
+      assert.equal(makeRound(pool, 10, defaultState).words.length, 10, `${deck.id} ${category}`);
+    }
+    for (const word of deck.items) {
+      const dictation = exerciseFor(deck, word, false, 'listen');
+      const comprehension = exerciseFor(deck, word, false, 'comprehension');
+      assert.equal(comprehension.question.text, spokenText(dictation.question));
+      assert.equal(gradeInput(comprehension.question.text, dictation), 'correct', word.id);
+      assert.equal(gradeInput(spokenText(comprehension.answer), comprehension), 'correct', word.id);
+    }
+  }
+});
+
+test('library search opens one matching category, or the whole theme for a broad search', () => {
+  const search = id => makeDeckSearch(lists.find(d => d.id === id));
+  const health = search('health-fr');
+  assert.equal(health('  APOTHEEK  '), 'Bij de apotheek');
+  assert.equal(health('medicament'), 'Bij de apotheek');
+  assert.equal(health("l'oeil"), 'Het lichaam');
+  assert.equal(health('docteur'), '');
+  assert.equal(health('gezondheid'), '');
+  assert.equal(health(''), '');
+  assert.equal(health('onbekend woord'), null);
+  assert.equal(search('time-en')('klokkijken'), 'Klokkijken');
+  assert.equal(search('travel-de')('Strassenbahn'), 'Openbaar vervoer');
+  assert.equal(search('people-fr')('soeur'), 'Familie');
+  const custom = validateDeck({ title: 'Les', book: 'Klas één', items: [{ prompt: 'abc', answer: 'xyz' }] });
+  assert.equal(makeDeckSearch(custom, ['Eigen lijst'])('klas een'), '');
+  assert.equal(makeDeckSearch(custom, ['Eigen lijst'])('eigen lijst'), '');
+});
+
+test('theme answers accept common variants, French ligatures and international clock expressions', () => {
+  function check(deckId, wordId, ...answers) {
+    const deck = lists.find(d => d.id === deckId);
+    const word = deck.items.find(w => w.id === wordId);
+    for (const answer of answers) assert.equal(evaluate(answer, word.answer, deck.toLang), 'correct', answer);
+  }
+  check('travel-de', 'tram', 'die Strassenbahn', 'die Tram');
+  check('car-en', 'tyre', 'the tyre', 'the tire');
+  check('people-fr', 'sister', 'la sœur', 'la soeur');
+  check('health-fr', 'eye', "l'oeil", 'l’œil');
+  check('city-fr', 'where-are-we', 'ou sommes nous');
+  check('time-de', 'half-past', 'Es ist halb drei');
+  check('time-fr', 'half-past', 'Il est deux heures et demie');
+  check('time-en', 'half-past', "It's half past two", 'It is two thirty');
 });
 
 test('lesson files keep an optional book name and an embedded cover picture', () => {
@@ -474,6 +549,161 @@ test('listening practice speaks the foreign word, keeps its own box and counts f
   assert.equal(dailyTotals(data)[dayKey(today)], 5);
   assert.deepEqual(validateProgress(JSON.parse(JSON.stringify(data))), data);
   assert.throws(() => validateProgress({ 'a:b': { box: 1, nextDue: 0, listen: { box: 0, nextDue: 0 } } }));
+});
+
+test('listening and dictation use the target voice but ask for different answers', () => {
+  const deck = validateDeck({ fromLang: 'nl', toLang: 'fr', speechLang: 'fr-CA', items: [
+    { prompt: 'de sleutel / sleutelkaart', answer: 'la clé / la carte magnétique' },
+    { prompt: 'de lift', answer: "l'ascenseur (m)" }
+  ] });
+  const [key, lift] = deck.items;
+  for (const reverse of [false, true]) {
+    const translate = exerciseFor(deck, key, reverse, 'comprehension');
+    const dictate = exerciseFor(deck, key, reverse, 'listen');
+    assert.equal(translate.question.voice, 'fr-CA');
+    assert.equal(spokenText(dictate.question), 'la clé');
+    assert.equal(translate.question.text, 'la clé');
+    assert.equal(translate.answer.lang, 'nl');
+    assert.equal(gradeInput('de sleutelkaart', translate), 'correct');
+    assert.equal(gradeInput('la clé', translate), 'wrong');
+    assert.equal(gradeInput('la cle', dictate), 'correct');
+    assert.equal(gradeInput('la carte magnétique', dictate), 'wrong');
+    assert.equal(gradeInput('la carte magnétique', exerciseFor(deck, key, false, 'type')), 'correct');
+    assert.equal(dictate.meaning.text, key.prompt);
+    assert.equal(spokenText(exerciseFor(deck, lift, reverse, 'listen').question), "l'ascenseur");
+  }
+});
+
+test('identical spoken questions accept every meaning without showing a written hint', () => {
+  const deck = validateDeck({ toLang: 'en', items: [
+    { prompt: 'de bank', answer: 'the bank' },
+    { prompt: 'de oever', answer: 'the bank / the shore' },
+    { prompt: 'de stoel', answer: 'the chair' }
+  ] });
+  const card = exerciseFor(deck, deck.items[0], false, 'comprehension');
+  assert.equal(gradeInput('de bank', card), 'correct');
+  assert.equal(gradeInput('de oever', card), 'correct');
+  assert.equal(gradeInput('de stoel', card), 'wrong');
+});
+
+test('comprehension scores survive export, include daily counts and stay separate from dictation', () => {
+  const progress = { 'd:w': { box: 4, nextDue: 17 } };
+  record(progress, 'd', 'w', 'comprehension', 'correct', now);
+  record(progress, 'd', 'w', 'listen', 'wrong', now);
+  record(progress, 'd', 'w', true, 'correct', now);
+  record(progress, 'd', 'w', false, 'typo', now);
+  const restored = validateProgress(JSON.parse(JSON.stringify(progress)));
+  assert.equal(readState(restored, 'd', 'w', 'comprehension').box, 2);
+  assert.equal(readState(restored, 'd', 'w', 'listen').box, 1);
+  assert.equal(readState(restored, 'd', 'w', false).box, 4);
+  assert.equal(dailyTotals(restored)[dayKey(today)], 4);
+  const combined = combinedState([false, 'listen', 'comprehension'].map(s => readState(restored, 'd', 'w', s)));
+  assert.equal(combined.box, 1);
+  assert.equal(combined.nextDue, now);
+  assert.deepEqual(combined.history[dayKey(today)], { correct: 1, typo: 1, wrong: 1 });
+  assert.equal(statistics([{}], () => combined, today).tries, 3);
+  assert.throws(() => validateProgress({ 'd:w': { box: 1, nextDue: 0, comprehension: {} } }));
+});
+
+test('multiple choice avoids synonyms and ambiguous questions, even on small imported lists', () => {
+  const deck = validateDeck({ toLang: 'fr', items: [
+    { prompt: 'de sleutel', answer: 'la clé / la carte magnétique' },
+    { prompt: 'de sleutel / sleutelkaart', answer: 'la clef' },
+    { prompt: 'het pasje', answer: 'le badge / la carte magnetique' },
+    { prompt: 'de kamer', answer: 'la chambre' },
+    { prompt: 'het vertrek', answer: 'la CHAMBRE' },
+    { prompt: 'het bed', answer: 'le lit', category: 'Andere' }
+  ] });
+  const card = exerciseFor(deck, deck.items[0], false, 'choice', () => 0.9);
+  assert.equal(card.options.length, 3);
+  assert.ok(card.options.includes(deck.items[0].answer));
+  assert.ok(card.options.includes('le lit'));
+  assert.equal(card.options.filter(o => o.toLowerCase() === 'la chambre').length, 1);
+  const tooSmall = { ...deck, items: deck.items.slice(0, 3) };
+  assert.equal(exerciseFor(tooSmall, tooSmall.items[0], false, 'choice').mode, 'type');
+  const exact = exerciseFor(de, de.items[0], true, 'choice', () => 0);
+  assert.equal(exact.options.length, 4);
+  assert.equal(exact.answer.lang, 'nl');
+  assert.ok(exact.options.every(option => de.items.some(w => w.prompt === option && w.category === de.items[0].category)));
+  assert.notEqual(exact.options[0], de.items[0].prompt);
+});
+
+test('multiple choice always offers one valid answer for the bundled word lists in both directions', () => {
+  for (const deck of lists.filter(d => d.type === 'words')) {
+    for (const reverse of [false, true]) for (const word of deck.items) {
+      const { options, answer } = exerciseFor(deck, word, reverse, 'choice', () => 0.34);
+      assert.equal(options.length, 4, word.id);
+      assert.equal(options.filter(o => evaluate(o.split('/')[0], answer.text, answer.lang) === 'correct').length, 1);
+    }
+  }
+});
+
+test('fill-in keeps context, gives single words a cue and accepts the missing text or the full answer', () => {
+  const make = text => {
+    const answer = { text, lang: 'fr' };
+    return { answer, gap: makeGap(answer, () => 0.99) };
+  };
+  const phrase = make('Avez-vous une chambre libre ?');
+  assert.deepEqual(phrase.gap, { before: 'Avez-vous une chambre ', missing: 'libre', after: ' ?', letters: false });
+  assert.equal(gradeInput('libre', phrase), 'correct');
+  assert.equal(gradeInput('liber', phrase), 'typo');
+  assert.equal(gradeInput('liber', phrase, true), 'wrong');
+  assert.equal(gradeInput('Avez vous une chambre libre?', phrase), 'correct');
+  assert.equal(gradeInput('chambre', phrase), 'wrong');
+  const noun = make("l'arrivée (f)");
+  assert.equal(noun.gap.before, "l'");
+  assert.equal(gradeInput('arrivee', noun), 'correct');
+  assert.equal(gradeInput('note', make('la facture / la note')), 'correct');
+  const single = make('réserver');
+  assert.equal(single.gap.letters, true);
+  assert.equal(gradeInput('eserver', single), 'correct');
+  assert.equal(gradeInput('réserver', single), 'correct');
+  assert.equal(gradeInput('!', single), 'wrong');
+  assert.equal(make('…').gap, null);
+  const german = makeGap({ text: 'der Tee', lang: 'de' }, () => 0);
+  assert.equal(german.missing, 'Tee');
+});
+
+test('all bundled vocabulary gaps reconstruct the right phrase in either direction', () => {
+  for (const deck of lists.filter(d => d.type === 'words')) {
+    for (const reverse of [false, true]) for (const word of deck.items) {
+      const card = exerciseFor(deck, word, reverse, 'gap', () => 0.5);
+      const { before, missing, after } = card.gap;
+      assert.equal(before + missing + after, spokenText(card.answer));
+      assert.equal(gradeInput(missing, card), 'correct', word.id);
+      assert.equal(gradeInput(spokenText(card.answer), card), 'correct', word.id);
+    }
+  }
+});
+
+test('mixed rounds balance available exercises, avoid duplicates and keep a retry in its original mode', () => {
+  const all = practiceModes(de, true);
+  assert.deepEqual(all, ['type', 'card', 'choice', 'gap', 'comprehension', 'listen']);
+  assert.deepEqual(practiceModes(de, false), ['type', 'card', 'choice', 'gap']);
+  assert.deepEqual(practiceModes(lists.find(d => d.type === 'grammar'), true), ['type', 'card', 'choice']);
+  assert.equal(practiceModes({ items: [{}] }, true).includes('choice'), false);
+  const round = mixedRound(de.items, 20, all, defaultState, now, () => 0.8);
+  assert.equal(new Set(round.words).size, 20);
+  const modes = [...round.plan.values()];
+  for (let i = 0; i + all.length <= modes.length; i += all.length) {
+    assert.deepEqual(new Set(modes.slice(i, i + all.length)), new Set(all));
+  }
+  assert.ok(modes.every((mode, i) => mode !== modes[i - 1]));
+  const first = round.words[0];
+  round.results.push({ word: first, grade: 'wrong', repeat: false });
+  requeue(round, first);
+  assert.equal(round.plan.get(round.words[4]), modes[0]);
+  const tiny = mixedRound(de.items.slice(0, 2), 10, all, defaultState, now);
+  assert.equal(tiny.words.length, 2);
+});
+
+test('mixed rounds prefer the words due for each particular exercise', () => {
+  const [a, b, c] = de.items;
+  const stateFor = (word, mode) => ({ box: 2, nextDue: word === (mode === 'listen' ? b : c) ? 0 : now + 10 });
+  const round = mixedRound([a, b, c], 2, ['type', 'listen'], stateFor, now, () => 0.9);
+  assert.deepEqual(round.words, [b, c]);
+  assert.equal(round.plan.get(b), 'listen');
+  assert.equal(round.plan.get(c), 'type');
 });
 
 test('a clue tells apart words that share a question, and a word hint is kept and shown', async () => {
