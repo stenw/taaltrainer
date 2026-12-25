@@ -265,14 +265,17 @@ function compare(input, { mode, answer, gap }, strict) {
 
 // When another word in the list has the same question, tells which answer is meant: the word's own
 // hint (only when asked from the prompt side), or else the shortest start that tells the answers apart.
-export function clue(deck, word, reverse) {
+// A test skips hints for questions that are clear without them.
+export function clue(deck, word, reverse, onlyIfNeeded = false) {
   if (deck.type === 'grammar') return '';
-  if (!reverse && word.hint) return word.hint;
+  const hint = reverse ? '' : word.hint;
+  if (hint && !onlyIfNeeded) return hint;
   const { question, answer } = sides(deck, word, reverse);
   const asked = new Set(alternatives(question.text, question.lang));
   const others = deck.items.filter(other => other !== word &&
     alternatives(sides(deck, other, reverse).question.text, question.lang).some(text => asked.has(text)));
   if (!others.length) return '';
+  if (hint) return hint;
   const mine = alternatives(answer.text, answer.lang);
   const theirs = others.flatMap(other => alternatives(sides(deck, other, reverse).answer.text, answer.lang));
   if (mine.some(text => theirs.includes(text))) return '';
@@ -322,6 +325,43 @@ export function mixedRound(words, limit, modes, stateFor, now = Date.now(), rand
   return { words: [...plan.keys()], results: [], plan };
 }
 
+// A test asks every word once, in random order. Nothing comes back during the test.
+export function testRound(words, random = Math.random) {
+  return { words: shuffled(words, random), results: [], plan: new Map(words.map(word => [word, 'type'])), test: true };
+}
+
+// The usual Dutch school grade from 1 to 10, with one decimal. A spelling mistake costs half a point.
+export function schoolGrade({ correct, typo, wrong }) {
+  const total = correct + typo + wrong;
+  return total ? Math.round(10 + 90 * (correct + typo / 2) / total) / 10 : 1;
+}
+
+// A word stays on the mistakes list until it is answered correctly, but no longer than this.
+export const RECENT_DAYS = 14;
+
+// The moment of the last answer if that was a mistake, otherwise 0. Scores from before this was
+// saved still show it for wrong answers: only those leave a practised word in box 1.
+export function missedAt(state) {
+  return state.missed ?? (state.box === 1 && state.history ? state.nextDue : 0);
+}
+
+export function recentlyMissed(state, now = Date.now()) {
+  return missedAt(state) > now - RECENT_DAYS * 86_400_000;
+}
+
+// The latest mistakes, each in an exercise in which the word was missed.
+export function mistakesRound(words, limit, modes, stateFor, now = Date.now(), random = Math.random) {
+  const missed = [];
+  for (const word of words) {
+    const failed = modes.filter(mode => recentlyMissed(stateFor(word, mode), now));
+    if (!failed.length) continue;
+    const at = Math.max(...failed.map(mode => missedAt(stateFor(word, mode))));
+    missed.push({ word, at, mode: failed[Math.floor(random() * failed.length)] });
+  }
+  const chosen = shuffled(missed.sort((a, b) => b.at - a.at).slice(0, limit), random);
+  return { words: chosen.map(m => m.word), results: [], plan: new Map(chosen.map(m => [m.word, m.mode])) };
+}
+
 // In mixed practice, count a word as due if any of the included skills is due.
 // Each attempt is recorded just once, in its own skill's history.
 export function combinedState(states) {
@@ -334,7 +374,7 @@ export function combinedState(states) {
       for (const grade of ['correct', 'typo', 'wrong']) total[grade] += counts[grade];
     }
   }
-  return { box, nextDue, history };
+  return { box, nextDue, history, missed: Math.max(...states.map(missedAt)) };
 }
 
 // Put a missed word back into the round a few cards later, unless it came back often enough.
@@ -417,7 +457,8 @@ export function record(progress, deckId, wordId, side, grade, now = Date.now()) 
     state.nextDue = now + INTERVALS[state.box] * 3600000;
   }
   if (grade === 'wrong') state.box = 1;
-  if (grade !== 'correct') state.nextDue = now;
+  if (grade !== 'correct') state.nextDue = state.missed = now;
+  else delete state.missed;
   const day = dayKey(new Date(now));
   const counts = { correct: 0, typo: 0, wrong: 0, ...old.history?.[day] };
   counts[grade]++;
