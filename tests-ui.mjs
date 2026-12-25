@@ -756,3 +756,96 @@ ui('"Toch goed" is only offered for a typed answer that was rejected', withAnima
   const saved = (await scores(page))[`eigen:${animals.items.find(w => w.answer === heard).id}`];
   assert.equal(saved.listen.box, 2);
 });
+
+ui('the mistakes button starts a round with only the missed words and empties by itself', withAnimals(), async page => {
+  assert.equal(await page.text('#mistakes-btn'), 'Geen recente fouten');
+  assert.equal(await page.run(() => document.getElementById('mistakes-btn').disabled), true);
+  const missed = [];
+  for (const input of ['fout', 'x']) {
+    const word = await asked(page, animals);
+    missed.push(word.id);
+    await submit(page, input === 'x' ? right(word) + 'x' : input);
+    await page.click('#next-btn');
+  }
+  assert.equal(await page.text('#mistakes-btn'), 'Fouten oefenen (2)');
+  // The list survives a reload, and one tap is enough when no round is going on.
+  await page.reload();
+  await page.click('#mistakes-btn');
+  assert.equal(await page.text('#round-position'), 'Woord 1 van 2');
+  const seen = [];
+  while (await page.visible('#quiz')) {
+    const word = await asked(page, animals);
+    seen.push(word.id);
+    await submit(page, right(word));
+    await page.click('#next-btn');
+  }
+  assert.deepEqual(seen.sort(), missed.sort());
+  assert.equal(await page.text('#mistakes-btn'), 'Geen recente fouten');
+});
+
+ui('mistakes from dictation return as dictation in mixed practice', withAnimals({ mode: 'mixed' }, {
+  [PROGRESS]: { 'eigen:dog': { box: 3, nextDue: 5, listen: { box: 1, nextDue: Date.now(), missed: Date.now() } } }
+}), async page => {
+  assert.equal(await page.text('#mistakes-btn'), 'Fouten oefenen (1)');
+  await page.click('#mistakes-btn');
+  assert.equal(await page.visible('#listen-area'), true);
+  assert.equal(await submit(page, 'der Hund'), 'Goed!');
+  assert.equal(await page.text('#mistakes-btn'), 'Geen recente fouten');
+});
+
+ui('a test asks each word once without feedback and ends with a grade', withAnimals({ mode: 'listen' }), async page => {
+  await page.click('#test-btn');
+  assert.deepEqual(await page.run(() => [...document.getElementById('test-category').options].map(o => o.text)),
+    ['Hele lijst (5 woorden)', 'Huisdieren (2 woorden)', 'Boerderij (3 woorden)']);
+  await page.click('#start-test');
+  await page.until(() => !document.getElementById('stop-test').hidden);
+  const seen = [];
+  for (let i = 0; i < 5; i++) {
+    assert.equal(await page.text('#round-position'), `Woord ${i + 1} van 5`);
+    assert.equal(await page.text('#check-btn'), 'Volgende');
+    for (const id of ['#round-score', '#word-counts', '#hint', '#mistakes-btn', '.settings', '#response']) {
+      assert.equal(await page.visible(id), false, id);
+    }
+    const word = await asked(page, animals);
+    seen.push(word.id);
+    await page.type('#answer-input', i === 0 ? 'iets anders' : i === 1 ? right(word) + 'x' : right(word));
+    await page.press('Enter');
+  }
+  assert.equal(new Set(seen).size, 5);
+  assert.equal(await page.text('#summary-title'), 'Toets afgerond!');
+  assert.equal(await page.text('#grade'), 'Cijfer 7,3');
+  assert.equal(await page.text('#result-line'), '3 van de 5 goed. Een spelfout kost een half punt.');
+  assert.equal(await page.text('#mistakes-btn'), 'Fouten oefenen (2)');
+  assert.equal(await page.visible('.settings'), true);
+  // Accepting the rejected answer raises the grade and corrects the score.
+  await page.click('#review .entry button');
+  assert.equal(await page.text('#grade'), 'Cijfer 9,1');
+  assert.equal(await page.text('#mistakes-btn'), 'Fouten oefenen (1)');
+  assert.equal((await scores(page))[`eigen:${seen[0]}`].box, 2);
+  await page.click('#again');
+  assert.equal(await page.visible('#stop-test'), false);
+  assert.equal(await page.text('#round-position'), 'Woord 1 van 5');
+});
+
+ui('a test can cover one category in the other direction and can be stopped', withAnimals(), async page => {
+  await page.click('#test-btn');
+  await page.click('#test-dialog [value=cancel]');
+  assert.equal(await page.visible('#stop-test'), false);
+  await page.click('#test-btn');
+  await page.choose('#test-category', 'Boerderij');
+  await page.choose('#test-direction', 'reverse');
+  await page.click('#start-test');
+  await page.until(() => !document.getElementById('stop-test').hidden);
+  assert.equal(await page.text('#round-position'), 'Woord 1 van 3');
+  const german = await page.text('#prompt-word');
+  assert.ok(animals.items.some(w => w.answer === german && w.category === 'Boerderij'));
+  await page.click('#skip');
+  assert.equal(await page.text('#round-position'), 'Woord 2 van 3');
+  await page.click('#stop-test');
+  assert.equal(await page.answer(false), 'Toets stoppen?');
+  assert.equal(await page.text('#round-position'), 'Woord 2 van 3');
+  await page.click('#stop-test');
+  await page.answer(true);
+  assert.equal(await page.visible('.settings'), true);
+  assert.equal(await page.text('#mistakes-btn'), 'Fouten oefenen (1)');
+});

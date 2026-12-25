@@ -54,6 +54,18 @@ Met **Luister** hoor je de uitspraak opnieuw en met **Langzaam** op een lager te
 
 De luisteroefeningen gebruiken altijd de vreemde taal van de lijst, ook als je de vertaalrichting omdraait. Bij eigen woordenlijsten is dit de taal van de tweede kolom. Grammaticalijsten bieden **Typen**, **Kaartjes**, **Meerkeuze** en **Gemengd**.
 
+### Fouten oefenen
+
+Boven de oefening staat **Fouten oefenen** met het aantal woorden dat je de laatste twee weken fout had of met een spelfout typte. Eén tik start een ronde met alleen die woorden, de nieuwste fouten eerst. Beantwoord je een woord goed, dan verdwijnt het van de lijst. Net als bij je andere scores kijkt de app naar de gekozen lijst, categorie, richting en oefenvorm. In **Gemengd** krijg je het woord terug in een oefenvorm waarin het fout ging.
+
+Een goed antwoord op een woord dat in dezelfde ronde terugkomt, telt niet mee. Het woord blijft dan op de lijst staan.
+
+### Toets
+
+Kies **Toets** om een hele lijst of één categorie te overhoren, bijvoorbeeld de avond voor een proefwerk. Je typt elk woord één keer, in willekeurige volgorde. Je ziet geen hints en hoort pas aan het eind wat goed en fout was. Alleen als twee woorden dezelfde vraag hebben, vertelt de app welk antwoord bedoeld is. Bij grammatica blijft de uitleg over wat je moet typen staan.
+
+Het cijfer loopt van 1 tot 10: `1 + 9 × punten / aantal woorden`. Een goed antwoord is één punt waard en een kleine spelfout een half punt. Rekent de app een goede vertaling fout, kies dan **Toch goed** in het overzicht. Het cijfer verandert mee. De antwoorden tellen mee voor je voortgang, dus wat je fout had staat daarna onder **Fouten oefenen**.
+
 ### Letters met accenten
 
 Typ de gewone letter en druk op de pijltoets ↑. Zo maak je zonder muis van een `a` een `ä` en van een `s` een `ß`. Druk vaker voor andere accenten, bijvoorbeeld `e`, `é`, `è`, `ê` en `ë` in het Frans. Met ↓ ga je een stap terug. De app biedt alleen letters aan die bij de taal van het antwoord horen. De toetsen werken bij alle oefenvormen waarin je typt en bij het bewerken van een lijst. Op een telefoon houd je de letter ingedrukt.

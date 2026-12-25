@@ -188,6 +188,7 @@ export function parseDeck(text, fileName, defaultLang = 'de') {
 function validState(state) {
   if (!object(state) || !Number.isInteger(state.box) || state.box < 1 || state.box > MAX_BOX ||
       !Number.isFinite(state.nextDue) || state.nextDue < 0) return false;
+  if (state.missed !== undefined && (!Number.isFinite(state.missed) || state.missed < 0)) return false;
   if (state.history === undefined) return true;
   return object(state.history) && Object.entries(state.history).every(([day, counts]) =>
     /^\d{4}-\d{2}-\d{2}$/.test(day) && object(counts) && ['correct', 'typo', 'wrong'].every(

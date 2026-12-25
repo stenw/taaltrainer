@@ -935,3 +935,61 @@ test('an accepted word does not come back in the round', async () => {
   unqueue(round, a);
   assert.deepEqual(round.words, [a, b, c, d, e]);
 });
+
+test('a mistake stays on the list until a correct answer, for two weeks at most', async () => {
+  const { recentlyMissed, missedAt, acceptAnswer } = await import('./trainer.js');
+  const now = Date.now(), DAY = 86_400_000, progress = {};
+  const state = () => readState(progress, 'd', 'w', false);
+  assert.equal(recentlyMissed(state(), now), false);
+  record(progress, 'd', 'w', false, 'wrong', now);
+  assert.equal(recentlyMissed(state(), now), true);
+  assert.equal(recentlyMissed(state(), now + 13 * DAY), true);
+  assert.equal(recentlyMissed(state(), now + 15 * DAY), false);
+  assert.equal(recentlyMissed(readState(progress, 'd', 'w', true), now), false);
+  assert.deepEqual(validateProgress(JSON.parse(JSON.stringify(progress))), progress);
+  record(progress, 'd', 'w', false, 'correct', now + 1);
+  assert.equal(recentlyMissed(state(), now + 1), false);
+  // A typo in a well-known word is a mistake too, unless it is accepted afterwards.
+  const before = state(), at = before.nextDue;
+  record(progress, 'd', 'w', false, 'typo', at);
+  assert.equal(missedAt(state()), at);
+  acceptAnswer(progress, 'd', 'w', false, { before, grade: 'typo', at });
+  assert.equal(recentlyMissed(state(), at), false);
+  // Scores from an older version have no moment, but box 1 with a history means a wrong answer.
+  const history = { [dayKey(new Date(now))]: { correct: 0, typo: 0, wrong: 1 } };
+  assert.equal(recentlyMissed({ box: 1, nextDue: now, history }, now), true);
+  assert.equal(recentlyMissed({ box: 2, nextDue: now, history }, now), false);
+  assert.throws(() => validateProgress({ 'd:w': { box: 1, nextDue: 0, missed: 'x' } }));
+});
+
+test('a mistakes round holds the latest mistakes, each in an exercise that went wrong', async () => {
+  const { mistakesRound } = await import('./trainer.js');
+  const words = Array.from({ length: 6 }, (_, i) => ({ id: String(i) }));
+  const progress = {}, now = Date.now();
+  record(progress, 'd', '0', false, 'wrong', now - 3000);
+  record(progress, 'd', '1', 'listen', 'wrong', now - 2000);
+  record(progress, 'd', '2', false, 'typo', now - 1000);
+  record(progress, 'd', '3', false, 'correct', now);
+  const stateFor = (word, mode) => readState(progress, 'd', word.id, mode === 'listen' ? 'listen' : false);
+  const all = mistakesRound(words, 10, ['type', 'listen'], stateFor, now);
+  assert.deepEqual([...all.plan].map(([w, mode]) => w.id + mode).sort(), ['0type', '1listen', '2type']);
+  assert.deepEqual(mistakesRound(words, 2, ['type', 'listen'], stateFor, now).words.map(w => w.id).sort(), ['1', '2']);
+  assert.deepEqual(mistakesRound(words, 10, ['type'], stateFor, now).words.map(w => w.id).sort(), ['0', '2']);
+});
+
+test('a test asks every word once and gives a grade from 1 to 10', async () => {
+  const { testRound, schoolGrade, clue } = await import('./trainer.js');
+  const words = Array.from({ length: 40 }, (_, i) => ({ id: String(i) }));
+  const round = testRound(words);
+  assert.equal(round.words.length, 40);
+  assert.equal(new Set(round.words).size, 40);
+  const grade = (correct, typo, wrong) => schoolGrade({ correct, typo, wrong });
+  assert.deepEqual([grade(10, 0, 0), grade(0, 0, 10), grade(5, 0, 5), grade(7, 2, 1), grade(2, 0, 1)], [10, 1, 5.5, 8.2, 7]);
+  // A hint is left out, unless the question is unclear without it.
+  const list = { fromLang: 'nl', toLang: 'en', items: [
+    { id: 'a', prompt: 'spelen', answer: 'to play', hint: 'tip' }, { id: 'b', prompt: 'de bank', answer: 'the bank', hint: 'geld' },
+    { id: 'c', prompt: 'de bank', answer: 'the sofa' }] };
+  assert.deepEqual(list.items.map(w => clue(list, w, false, true) && 'ja'), ['', 'ja', 'ja']);
+  assert.equal(clue(list, list.items[0], false), 'tip');
+  assert.equal(clue(list, list.items[1], false, true), 'geld');
+});

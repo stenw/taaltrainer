@@ -1,6 +1,6 @@
 import {
   LANGUAGES, AUDIO_MODES, languageName, clue, dailyTotals, goalStreak, dayKey, sides, listening, spokenText,
-  accents, otherAccent, practiceModes, exerciseFor, gradeInput, readState, record, acceptAnswer, makeRound, mixedRound, combinedState, requeue, unqueue, summarize, statistics
+  accents, otherAccent, practiceModes, exerciseFor, gradeInput, readState, record, acceptAnswer, makeRound, mixedRound, mistakesRound, testRound, schoolGrade, recentlyMissed, combinedState, requeue, unqueue, summarize, statistics
 } from './trainer.js';
 import { PROGRESS, CUSTOM, COVER_LIMIT, LINK_PREFIX, lessonLink, readLessonLink, newId, validateProgress, validateDeck, decodeText, parseDeck, parseTable, makeDeckSearch, saveDeck } from './data.js';
 
@@ -223,13 +223,54 @@ function startRound(selection) {
   nextWord(false);
 }
 
+const mistakes = () => filtered().filter(word => recentlyMissed(stateFor(word)));
+
+function startMistakes() {
+  const total = mistakes().length;
+  const selected = activeMode();
+  round = mistakesRound(filtered(), limit, selected === 'mixed' ? availableModes : [selected], skillState);
+  // Without a plan the learner can still switch between typing and flashcards during the round.
+  if (selected !== 'mixed') delete round.plan;
+  const size = round.words.length;
+  show('short-list', true);
+  text('short-list', size < total ? `Je oefent de laatste ${size} van je ${total} fouten.` :
+    `Je oefent ${size === 1 ? 'het woord dat' : `de ${size} woorden die`} je laatst fout had.`);
+  renderDirections();
+  nextWord();
+}
+
+function startTest() {
+  // Test answers count as typed translations, so show those scores and mistakes afterwards.
+  if (isAudio(activeMode())) mode = 'type';
+  round = testRound(filtered());
+  show('short-list', false);
+  renderDirections();
+  nextWord();
+}
+
 function activeRound() {
   return current && round.results.length > 0;
 }
 
 async function canRestart() {
-  return !activeRound() || await ask('Nieuwe ronde beginnen?',
+  if (!activeRound()) return true;
+  if (round.test) return ask('Toets stoppen?',
+    'Je krijgt geen cijfer. De antwoorden die je al hebt gegeven blijven meetellen voor je voortgang.', 'Toets stoppen');
+  return ask('Nieuwe ronde beginnen?',
     'Je huidige ronde stopt. De antwoorden die je al hebt gegeven blijven meetellen voor je voortgang.', 'Nieuwe ronde');
+}
+
+// During a test only the question is shown: scores and counters would give away the last answer.
+function renderTools() {
+  const testing = Boolean(round.test && current);
+  el('practice').classList.toggle('testing', testing);
+  for (const id of ['mistakes-btn', 'test-btn', 'round-score', 'word-counts']) show(id, !testing);
+  document.querySelector('.settings').hidden = testing;
+  show('stop-test', testing);
+  el('check-btn').querySelector('span').textContent = testing ? 'Volgende' : 'Controleer';
+  const n = mistakes().length;
+  el('mistakes-btn').disabled = !n;
+  el('mistakes-btn').querySelector('span').textContent = n ? `Fouten oefenen (${n})` : 'Geen recente fouten';
 }
 
 function counts() {
@@ -238,6 +279,7 @@ function counts() {
   text('stat-due', states.filter(s => s.nextDue <= now).length + ' te oefenen');
   text('stat-mastered', states.filter(s => s.box >= 4).length + ' geleerd');
   renderGoal();
+  renderTools();
   const done = round.results.length;
   text('round-position', `Woord ${Math.min(round.words.length, done + (current?.graded ? 0 : 1))} van ${round.words.length}`);
   el('round-score').querySelector('span').textContent = `${summarize(round.results).correct} goed`;
@@ -282,6 +324,7 @@ function nextWord(focus = true) {
   show('summary', !word);
   if (!word) {
     current = null;
+    renderTools();
     renderSummary();
     return;
   }
@@ -294,10 +337,10 @@ function nextWord(focus = true) {
   const { question, answer, mode: exercise, options, gap } = card;
   const audio = isAudio(exercise);
   const name = languageName(answer.lang);
-  const categoryLabel = [mode === 'mixed' ? MODES[exercise] : '', word.category, repeat ? 'nog een keer' : ''];
+  const categoryLabel = [round.test ? 'Toets' : mode === 'mixed' ? MODES[exercise] : '', word.category, repeat ? 'nog een keer' : ''];
   text('card-category', categoryLabel.filter(Boolean).join(' · '));
   text('prompt-word', audio ? '' : displayText(question.text));
-  text('prompt-clue', audio || options ? '' : clue(deck, word, reverse));
+  text('prompt-clue', audio || options ? '' : clue(deck, word, reverse, round.test));
   show('prompt-clue', el('prompt-clue').textContent);
   el('prompt-word').lang = question.lang;
   el('answer').lang = answer.lang;
@@ -333,7 +376,8 @@ function nextWord(focus = true) {
   show('listen-area', audio);
   show('typing', exercise !== 'card');
   show('type-area', !options);
-  show('hint', !options);
+  // The tip of a grammar list explains what to type, so a test needs it too.
+  show('hint', !options && (!round.test || grammar()));
   show('card-area', exercise === 'card');
   show('response', false);
   show('hear-question', speechAvailable && !audio);
@@ -387,21 +431,25 @@ function gradeWord(grade, input = '') {
     unsaved = !persist(PROGRESS, progress);
   }
   round.results.push({ ...current, grade, input, before, at });
-  if (grade !== 'correct') requeue(round, current.word);
+  if (grade !== 'correct' && !round.test) requeue(round, current.word);
   counts();
-  if (current.revealed) nextWord();
+  if (current.revealed || round.test) nextWord();
   else reveal(grade, input);
 }
 
-// Counts the answer that was just rejected as correct after all.
-function acceptLast() {
-  const result = round.results.at(-1);
+// Counts a rejected answer as correct after all.
+function accept(result) {
   if (!result.repeat) {
     progress = latestProgress();
     acceptAnswer(progress, deck.id, result.word.id, side(result.mode), result);
     unsaved = !persist(PROGRESS, progress);
   }
   result.grade = 'correct';
+}
+
+function acceptLast() {
+  const result = round.results.at(-1);
+  accept(result);
   unqueue(round, result.word);
   counts();
   el('feedback').dataset.grade = 'correct';
@@ -439,20 +487,36 @@ function entry(target, question, answer, note, input) {
   if (input) pair.append(element('div', 'small', `Jouw antwoord: ${input}`));
   row.append(pair, element('span', '', note));
   target.append(row);
+  return row;
 }
 
-function renderSummary() {
+function renderSummary(focus = true) {
   const first = round.results.filter(r => !r.repeat);
   const total = summarize(first);
-  text('result-line', total.correct === first.length ? 'Alles goed!' :
-    total.correct + ' van de ' + first.length + ' goed.');
+  text('summary-title', round.test ? 'Toets afgerond!' : 'Ronde afgerond!');
+  text('result-line', (total.correct === first.length ? 'Alles goed!' :
+    total.correct + ' van de ' + first.length + ' goed.') + (round.test && total.typo ? ' Een spelfout kost een half punt.' : ''));
+  const grade = schoolGrade(total);
+  show('cup', !round.test);
+  show('grade', round.test);
+  el('grade').classList.toggle('pass', grade >= 5.5);
+  el('grade').querySelector('b').textContent = grade.toLocaleString('nl-NL', { minimumFractionDigits: 1 });
   metrics('scores', [[total.correct, 'Goed'], [total.typo, 'Spelfout'], [total.wrong, 'Nog oefenen']]);
   const review = el('review');
   review.replaceChildren();
   const missed = first.filter(r => r.grade !== 'correct');
   show('retry', missed.length);
-  for (const r of missed) entry(review, r.meaning ? r.answer.text : r.question.text, (r.meaning || r.answer).text, r.grade === 'typo' ? 'Spelfout' : 'Nog oefenen', r.input);
-  el('summary').querySelector('h2').focus();
+  for (const r of missed) {
+    const row = entry(review, r.meaning ? r.answer.text : r.question.text, (r.meaning || r.answer).text, r.grade === 'typo' ? 'Spelfout' : 'Nog oefenen', r.input);
+    // A test shows no answers along the way, so a rejected answer can only be accepted here.
+    if (round.test && r.input) row.append(action('Toch goed', () => {
+      accept(r);
+      counts();
+      // Stay at this place in a long list of mistakes.
+      renderSummary(false);
+    }, '', '', `Toch goed: ${r.input}`));
+  }
+  if (focus) el('summary').querySelector('h2').focus();
 }
 
 el('type-area').onsubmit = event => {
@@ -473,6 +537,31 @@ el('show-answer-btn').onclick = () => reveal();
 el('rate-right').onclick = () => gradeWord('correct');
 el('rate-wrong').onclick = () => gradeWord('wrong');
 el('again').onclick = () => startRound();
+el('mistakes-btn').onclick = async () => { if (await canRestart()) startMistakes(); };
+el('stop-test').onclick = async () => { if (await canRestart()) startRound(); };
+el('test-btn').onclick = async () => {
+  if (!await canRestart()) return;
+  const amount = n => grammar() ? `${n} ${n === 1 ? 'oefening' : 'oefeningen'}` : wordsLabel(n);
+  const categories = [...new Set(deck.items.map(w => w.category))];
+  el('test-category').replaceChildren(new Option(`Hele lijst (${amount(deck.items.length)})`, ''),
+    ...categories.map(c => new Option(`${c} (${amount(deck.items.filter(w => w.category === c).length)})`, c)));
+  el('test-category').value = category;
+  const names = [deck.fromLang, deck.toLang].map(languageName);
+  el('test-direction').replaceChildren(new Option(names.join(' → '), ''), new Option(names.reverse().join(' → '), 'reverse'));
+  el('test-direction').value = reverse ? 'reverse' : '';
+  el('test-direction').parentElement.hidden = grammar();
+  const dialog = el('test-dialog');
+  dialog.returnValue = 'cancel';
+  dialog.onclose = () => {
+    if (dialog.returnValue !== 'ok') return;
+    category = el('test-category').value;
+    el('category-select').value = category;
+    reverse = el('test-direction').value === 'reverse';
+    startTest();
+    preferences();
+  };
+  dialog.showModal();
+};
 el('retry').onclick = () => startRound(round.results.filter(r => !r.repeat && r.grade !== 'correct').map(r => r.word));
 el('mobile-options').onclick = event => {
   const button = event.currentTarget;
@@ -535,7 +624,7 @@ for (const b of all('[data-mode]')) b.onclick = async () => {
   };
   if (next === previous) return closeOptions();
   // Typing and flashcards can switch in place, preserving a partially typed answer.
-  const inPlace = [previous, next].every(name => name === 'type' || name === 'card');
+  const inPlace = !round.test && [previous, next].every(name => name === 'type' || name === 'card');
   if (!inPlace && !await canRestart()) return;
   mode = next;
   if (!inPlace) {
@@ -554,7 +643,7 @@ for (const b of all('[data-mode]')) b.onclick = async () => {
 
 window.addEventListener('keydown', event => {
   if (page !== 'practice' || current?.mode !== 'choice' || current.revealed ||
-      el('dialog').open || event.repeat || event.ctrlKey || event.altKey || event.metaKey ||
+      document.querySelector('dialog[open]') || event.repeat || event.ctrlKey || event.altKey || event.metaKey ||
       event.target.matches('input,select,textarea') || !/^[1-4]$/.test(event.key)) return;
   const button = el('choices').children[Number(event.key) - 1];
   if (button) {
@@ -1020,7 +1109,8 @@ el('import-file').onchange = async event => {
     const next = { ...latest };
     for (const [key, state] of Object.entries(imported)) {
       // Legacy exports only contain the forward box and due date.
-      next[key] = { ...latest[key], ...state };
+      const { missed, ...old } = latest[key] || {};
+      next[key] = { ...old, ...state };
     }
     if (!persist(PROGRESS, next)) return;
     progress = next;

@@ -99,6 +99,12 @@
     #direction .flag { width:20px; height:14px }
     #category-select { font-size:.935rem }
     #mobile-options { display:none }
+    .workspace.testing { grid-template-columns:minmax(0,1fr) }
+    .round-tools { display:flex; gap:10px; margin-bottom:13px }
+    .round-tools button { flex:1 }
+    #mistakes-btn { flex:2 }
+    #grade b { display:block; font-size:3.4rem; line-height:1.1; color:var(--amber) }
+    #grade.pass b { color:var(--mint) }
     .practice { padding:28px 34px 22px; text-align:center; min-height:432px; display:flex; flex-direction:column }
     .round-head { font-size:.915rem; font-weight:600 }
     #round-score { color:var(--mint); gap:5px }
@@ -146,6 +152,7 @@
     #response .actions,#summary .actions { justify-content:center; margin-top:18px }
     .below { margin:17px 0 0; padding-inline:2px; gap:10px 20px; justify-content:center; font-size:.86rem }
     .below span { display:flex; gap:6px; align-items:center }
+    .below #word-counts { gap:10px 20px; flex-wrap:wrap; justify-content:center }
     .below .icon { width:17px }
     .notice { padding:14px 18px; background:#fff6dd; color:#794200; border-radius:12px; margin-bottom:16px; font-size:.93rem }
     .notice.ok { background:#dff5ee; color:#075441 }
@@ -212,6 +219,7 @@
     .tools .actions { margin-top:14px }
     dialog { border:1px solid var(--line); border-radius:20px; width:min(430px,93%); color:var(--ink); padding:26px; box-shadow:0 15px 60px #10294830 }
     dialog::backdrop { background:#11295066 }
+    dialog .stack p { margin:0 }
     dialog p { margin:12px 0 20px; overflow-wrap:anywhere }
     dialog .actions { justify-content:end }
     @media (max-width:920px) {
@@ -373,6 +381,11 @@
         </div>
       </aside>
       <div style="min-width:0">
+        <div class="round-tools">
+          <button id="mistakes-btn"><svg class="icon" aria-hidden="true"><use href="./icons.svg#repeat"/></svg> <span></span></button>
+          <button id="test-btn"><svg class="icon" aria-hidden="true"><use href="./icons.svg#edit"/></svg> Toets</button>
+          <button id="stop-test" hidden><svg class="icon" aria-hidden="true"><use href="./icons.svg#close"/></svg> Toets stoppen</button>
+        </div>
         <article class="practice panel" id="quiz">
           <div class="between round-head">
             <span id="round-position"></span>
@@ -397,7 +410,7 @@
             <div id="choices" role="group" aria-label="Kies het juiste antwoord" hidden></div>
             <form id="type-area">
               <input id="answer-input" type="text" aria-label="Je vertaling" autocomplete="off" autocapitalize="off" spellcheck="false" required>
-              <button class="primary" id="check-btn" type="submit">Controleer <svg class="icon" aria-hidden="true"><use href="./icons.svg#arrow"/></svg></button>
+              <button class="primary" id="check-btn" type="submit"><span>Controleer</span> <svg class="icon" aria-hidden="true"><use href="./icons.svg#arrow"/></svg></button>
             </form>
             <button class="bare" id="skip">Ik weet het niet</button>
             <div class="hint" id="hint"><svg class="icon" aria-hidden="true"><use href="./icons.svg#bulb"/></svg> <span id="type-hint"></span></div>
@@ -425,8 +438,9 @@
           </div>
         </article>
         <article class="panel" id="summary" hidden>
-          <div class="score-icon"><svg class="icon" aria-hidden="true"><use href="./icons.svg#cup"/></svg></div>
-          <h2 tabindex="-1">Ronde afgerond!</h2>
+          <div class="score-icon" id="cup"><svg class="icon" aria-hidden="true"><use href="./icons.svg#cup"/></svg></div>
+          <p id="grade" hidden><span class="small">Cijfer</span> <b></b></p>
+          <h2 id="summary-title" tabindex="-1"></h2>
           <p id="result-line" class="small"></p>
           <div class="metrics" id="scores"></div>
           <div class="actions">
@@ -436,8 +450,10 @@
           <div class="listing" id="review"></div>
         </article>
         <div class="below actions small">
+          <span id="word-counts">
           <span><svg class="icon" aria-hidden="true"><use href="./icons.svg#clock"/></svg> <span id="stat-due"></span></span>
           <span><svg class="icon" aria-hidden="true"><use href="./icons.svg#tick"/></svg> <span id="stat-mastered"></span></span>
+          </span>
           <span id="goal"><svg class="icon" aria-hidden="true"><use href="./icons.svg#cup"/></svg> <span id="stat-goal"></span></span>
         </div>
       </div>
@@ -559,6 +575,18 @@
       <div class="actions">
         <button value="cancel" autofocus>Annuleren</button>
         <button class="primary" id="confirm-btn" value="ok"></button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="test-dialog" aria-labelledby="test-title">
+    <form method="dialog" class="stack">
+      <h2 id="test-title">Toets maken</h2>
+      <label>Wat wil je toetsen?<select id="test-category"></select></label>
+      <label>Vertaalrichting<select id="test-direction"></select></label>
+      <p class="small">Je typt elk antwoord één keer, zonder hints. Aan het eind zie je je cijfer en wat er fout ging.</p>
+      <div class="actions">
+        <button value="cancel">Annuleren</button>
+        <button class="primary" id="start-test" value="ok">Start toets</button>
       </div>
     </form>
   </dialog>
